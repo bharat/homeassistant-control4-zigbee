@@ -57,7 +57,7 @@ Every Control4 Zigbee device we know of, grouped by what it does. Model numbers 
 
 If you have a device marked **Unknown**, it is recommended you report your experience with it and help expand the capabilities of this integration.
 
-To move a device to a new Zigbee mesh, use the **13-4-13** factory reset sequence: press top 13x, bottom 4x, top 13x.
+To move a device to a new Zigbee mesh, disconnect it from Control4 first, then press top 4x to start the search. Without Composer, **13-4-13** (top 13x, bottom 4x, top 13x) makes a wall switch leave its network. See [Migrating a Device from Control4](#migrating-a-device-from-control4).
 
 ### Lighting
 
@@ -261,7 +261,7 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
 - **A Silicon Labs coordinator** (EmberZNet firmware), such as the SONOFF
   ZBDongle-E, SLZB-06 or Home Assistant SkyConnect / ZBT-1. Every tested
   setup uses one. Texas Instruments (CC2652) and ConBee sticks are untested.
-- Physical access to each Control4 device for the factory reset sequence
+- Physical access to each Control4 device for the button presses
 - **Large homes: keep the size of the mesh in mind.** For its own controllers, Control4 recommends [fewer than 70 devices per mesh](https://docs.control4.com/docs/product/zigbee/infographic/english/latest/zigbee-infographic-rev-a.pdf), counting every Zigbee device on it and not only Control4 ones. That isn't a measured limit for Zigbee2MQTT or for any particular coordinator. One tested setup has about 70 devices, 67 of them Control4, on a single coordinator (EFR32MG24, EmberZNet 7.4.5). Zigbee2MQTT uses one coordinator per network, so splitting a bigger home into two meshes means running a second Zigbee2MQTT instance with its own coordinator.
 - **Only one Home Assistant running this integration per Zigbee2MQTT.** If a test Home Assistant uses the same Zigbee2MQTT, disable the integration there. See [Troubleshooting](#troubleshooting) for what happens otherwise.
 
@@ -367,15 +367,15 @@ use unscoped permit-join or a distant router; in practice both fail:
 the device attempts to associate, flashes its orange/yellow retry
 pattern, and gives up back to unpaired (solid green).
 
-Open permit-join **before** resetting the device in Step 2. The device
-only searches for a network for a limited time after the reset taps.
+Open permit-join **before** Step 2. The device only searches for a
+network for a limited time after pressing top 4x.
 
-### Step 2: Factory reset the device
+### Step 2: Disconnect the device and start the search
 
-Press **top 4x** on the device. This removes it from Control4 and
-starts the search for a new network in one go; no controller-side
-action is needed. (The 13-4-13 sequence is an alternative full reset.)
-The LEDs flash to confirm, then blink orange/yellow while searching.
+1. **Disconnect it from Control4**, in one of two ways:
+   - **In Composer:** under **Network**, select the device and click **Disconnect**. Tested by @vemboy200 on the C4-APD120, C4-KD120 and C4-SW120277, which kept their LED colors.
+   - **On the device:** press **13-4-13** (top 13x, bottom 4x, top 13x). Control4's installation guides call this "Leave mesh and reset", so stored settings may not survive.
+2. **Press top 4x.** Control4 calls this "Identify". A device without a network starts searching for one, and the LEDs blink orange/yellow.
 
 > [!WARNING]
 > **Tested by @vemboy200 (C4-APD120, C4-KD120, C4-SW120277, migrated
@@ -386,9 +386,33 @@ The LEDs flash to confirm, then blink orange/yellow while searching.
 > flashing lights out of the room (or covering the fixture) while you
 > pair.
 
+#### Button sequences for other devices
+
+The steps above are for the wall switches. Control4's installation and setup guides list the sequences for other devices below. Taps are quick, short presses. A sequence like 13-4-13 means 13 taps on the top (or only) button, 4 on the bottom, then 13 on the top again. "Leave mesh and reset" frees a device from its old Control4 network; 4 taps (identify) then makes it search for an open network.
+
+<details><summary>Show table</summary>
+
+| Devices | Identify / join | Factory reset | Leave mesh and reset | Source |
+| ------- | ------- | ------- | ------- | ------- |
+| Wall dimmers, switches and keypads (APD, FPD, KD, KC, SW, 0-10V) | Top button 4 | 9-4-9 | 13-4-13 | Installation guides ([APD](https://docs.control4.com/docs/product/wireless-adaptive-phase-dimmer/installation-guide-120v277v/english/latest), [KD](https://docs.control4.com/docs/product/wireless-keypad-dimmer/installation-guide-120v277v/english/latest), [SW](https://docs.control4.com/docs/product/wireless-switch-120v-277v/installation-guide/english/latest), [0-10V](https://docs.control4.com/docs/product/wireless-0-10v-dimmer/installation-guide-120v277v/english/latest)). On keypads, use the top-most and bottom-most buttons. Also: 7 taps shows the Zigbee channel, 15 reboots. Contemporary versions are expected to match |
+| Essential Forward Phase Dimmer (C4-V-FPD120) | Top of rocker 4 | Not listed | 13-4-13 | [Installation guide](https://docs.control4.com/docs/product/essential-forward-phase-dimmer-120v-white/dealer-installation-guide/english/latest) |
+| Lux | Top button 4 | 9-4-9 | 13-4-13 | Installation guides ([keypad](https://help.snapone.com/lux-qs/Content/LuxConfigurableKeypadInstallationGuide.pdf), [fan controller](https://help.snapone.com/lux-qs/Content/LuxVariableSpeedControllerInstallationGuide.pdf)). Zigbee channel is 7-4-7 instead of 7 |
+| Puck Dimmer and Switch | ID button 4 | ID button 9 | ID button 13 | [Installation guide](https://docs.control4.com/docs/product/puck-dimmer/dealer-installation-guide/english/latest). From a switch wired to auxiliary contact 1: 4, 22 and 30 taps; across contacts 1 and 2: 9-4-9 and 13-4-13 |
+| Receptacle Outlet Switch (C4-V-ROSW120) | Button 4 | Not listed | Button 13 | [Installation guide](https://docs.control4.com/docs/product/receptacle-outlet-switch/dealer-installation-guide/english/latest) |
+| Plug-in and outdoor outlets (C4-V-ODIM120, C4-V-OSW120, C4-V-OOSW120) | Program button 4 | Program button 9 (plug-ins) | Program button 13 | Installation guides ([plug-in dimmer](https://docs.control4.com/docs/product/plug-in-outlet-dimmer/dealer-installation-guide/english/latest), [plug-in switch](https://docs.control4.com/docs/product/plug-in-outlet-switch/dealer-installation-guide/english/latest), [outdoor](https://docs.control4.com/docs/product/outdoor-plug-in-outlet-switch/dealer-installation-guide/english/latest)) |
+| Thermostat by Aprilaire (C4-THERM) | Top-right button 4 | 9-4-9 | 13-4-13 | [Installation guide](https://docs.control4.com/docs/product/control4-wireless-thermostat-by-aprilaire/installation-guide/english/latest). Two-button sequences use the top-right and bottom-right buttons. HVAC settings survive the reset |
+| Wireless Thermostat (CCZ-T1-W) | Not listed | Not listed | Not listed | [Installation guide](https://docs.control4.com/docs/product/wireless-thermostat-v2/installation-guide/english/latest) only gives reboot: left button 9, middle 4, left 9 |
+| SR-150 remote | Red 4 button 4 times | Room Off, #, \*, 1, 3, 4, 1, 3 (also leaves the mesh) | Same | [Setup guide](https://docs.control4.com/docs/product/system-remote-control-sr-150/setup-guide/english/latest) |
+| SR-250 remote | Red 4 button 4 times | LIST > Info > Config > Factory Default (after entering edit mode, see the guide) | Not listed | [Setup guide](https://docs.control4.com/docs/product/system-remote-control-sr-250/setup-guide/english/latest) |
+| SR-260 remote | Not listed | LIST > Settings > Config > Factory Defaults | Not listed | [Setup guide](https://docs.control4.com/docs/product/system-remote-control-sr-260/dealer-installation-and-setup-guide/english/latest) for the menu |
+| Zigbee Contact Sensor (C4-Z2C) | ID button 4 | ID button 9 | ID button 13 | [Installation guide](https://docs.control4.com/docs/product/z2c/dealer-installation-guide/english/latest) |
+| Card Access sensors and relay (ZCA-*) | Button 4 | Not listed | Not listed | Installation guides ([motion sensor](https://docs.control4.com/docs/product/wireless-motion-sensor/dealer-installation-guide/english/latest), [contact relay](https://docs.control4.com/docs/product/wireless-contact-relay/dealer-installation-guide/english/latest)) |
+
+</details>
+
 ### Step 3: Pair with Zigbee2MQTT
 
-1. The device should appear in Z2M within 30 seconds of the reset taps.
+1. The device should appear in Z2M within 30 seconds of pressing top 4x.
 2. **The interview completes successfully.** C4 devices fail standard
    genBasic reads, but zigbee-herdsman identifies them from the node
    descriptor and finishes the interview: the device gets model
