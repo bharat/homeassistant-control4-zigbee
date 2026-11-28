@@ -26,6 +26,7 @@ Pairs with a Zigbee2MQTT stack that speaks the Control4 protocol natively
 - Read stored LED colors from device firmware so dimmers retain their existing C4 colors.
 - See each load's power, voltage, current, apparent power and power factor, measured by the device itself.
 - Adjust dimming settings (ramp times, default/minimum/maximum level, cold start) from HA.
+- See each device's ambient light reading, optionally pushed by the device when it changes.
 - Send raw C4 text protocol commands for experimentation and debugging.
 
 ## Supported Devices
@@ -354,6 +355,21 @@ The device pushes a reading when its load changes (on, off, or a new level), so 
 | Cold start level | % |
 
 The integration reads each device's dimming table once and Zigbee2MQTT keeps the values, so restarting HA doesn't read them again (a device that has never answered the read is asked again after each restart). Changing a setting writes it to the device and reads it back. After a restart or integration reload, each setting shows its last value until the device reports again. Only dimmers and keypad dimmers get dimming settings: relay switches (C4-SW120277), keypads and the outlet have no load to dim.
+
+### Ambient light
+
+Every dimmer, keypad and relay switch has a light sensor behind the small window at the bottom of the paddle, and gets an **Ambient Light** sensor. It needs a Zigbee2MQTT image whose Control4 converter publishes `ambient_light`; with an older image the sensor stays unknown. The outlet has no sensor, so it gets none.
+
+The value is the sensor's raw reading from 0 (dark) to 255, not lux: it measures the light at the switch rather than the light from its own load, isn't linear, and reaches 255 in ordinary room light. Use it for comparisons ("darker than 20") rather than as a light level.
+
+Two settings in each device's Configuration section control how the reading updates:
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| Ambient light push | Off | On: the device sends its reading whenever it changes. Off: the integration reads it once when Home Assistant starts and when push is turned off, and never polls. |
+| Ambient light push cooldown | 60 s (entity disabled by default) | The shortest time between two pushes, from 5 s to 1 hour. A change during the wait is sent with the next push. |
+
+Push is off by default because it adds Zigbee traffic: a room of switches fading together all report at once. Turn it on for the switches you actually use in automations. Turning push off and on again resends the cooldown to the device.
 
 ### Troubleshooting
 
