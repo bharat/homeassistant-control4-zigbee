@@ -27,7 +27,7 @@ from homeassistant.const import (
     UnitOfPower,
 )
 
-from .const import DEVICE_TYPE_OUTLET, DOMAIN, LOGGER
+from .const import DOMAIN, LOGGER
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -142,8 +142,8 @@ async def async_setup_entry(
                         model_id=state.model_id,
                     )
                 )
-            # The outlet relay has no ambient light sensor (amb answers n01).
-            if ieee not in known_ambient and state.device_type != DEVICE_TYPE_OUTLET:
+            # Same check as availability: the outlet has no sensor.
+            if ieee not in known_ambient and manager.has_ambient_sensor(ieee):
                 known_ambient.add(ieee)
                 new_entities.append(
                     Control4AmbientLightSensor(

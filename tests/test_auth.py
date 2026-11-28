@@ -462,7 +462,7 @@ async def test_physical_press_shares_one_integration_context(
     ids=lambda m: m["type"],
 )
 @pytest.mark.parametrize("admin", [False, True], ids=["read_only", "admin"])
-async def test_ws_action_data_visible_only_to_admin(  # noqa: PLR0913, PLR0917
+async def test_ws_action_data_visible_only_to_admin(  # noqa: PLR0913
     hass: HomeAssistant,
     hass_ws_client,
     hass_read_only_access_token: str,

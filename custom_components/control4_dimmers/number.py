@@ -25,7 +25,6 @@ from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from .const import (
     AMBIENT_PUSH_COOLDOWN_MAX,
     AMBIENT_PUSH_COOLDOWN_MIN,
-    DEVICE_TYPE_OUTLET,
     DOMAIN,
     LOGGER,
 )
@@ -103,8 +102,8 @@ async def async_setup_entry(
     def _check_new_numbers() -> None:
         new: list[NumberEntity] = []
         for ieee, state in manager.devices.items():
-            # The outlet has no ambient light sensor (amb answers n01).
-            if ieee not in known_cooldown and state.device_type != DEVICE_TYPE_OUTLET:
+            # Same check as availability: the outlet has no sensor.
+            if ieee not in known_cooldown and manager.has_ambient_sensor(ieee):
                 known_cooldown.add(ieee)
                 new.append(
                     Control4AmbientCooldownNumber(

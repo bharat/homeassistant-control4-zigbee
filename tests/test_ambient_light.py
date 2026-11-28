@@ -158,8 +158,8 @@ class TestPushSwitchWrites:
         config = manager.store.get_device(IEEE_DIMMER)
         assert config is not None
         assert config.ambient_push
-        # A config made just for this flag leaves the type to the live report.
-        assert config.device_type == ""
+        # A config made just for this flag still records the live type.
+        assert config.device_type == "dimmer"
         assert config.slots == []
 
     async def test_turn_off_restores_mode_00_and_reads_once(
@@ -181,6 +181,27 @@ class TestPushSwitchWrites:
         assert _sent(manager) == [{"c4_cmd": "c4.dmx.amb 01 00"}, READ]
         assert not entity.is_on
         assert len(manager.store.get_device(IEEE_DIMMER).slots) == 2
+
+    async def test_failed_read_after_off_still_saves(
+        self,
+        manager: Control4Manager,
+        dimmer_state: DeviceState,
+        dimmer_config: DeviceConfig,
+    ) -> None:
+        """Once 01 00 is written, push shows off even if the read fails."""
+        _add(manager, dimmer_state)
+        dimmer_config.ambient_push = True
+        manager.store.devices[IEEE_DIMMER] = dimmer_config
+        manager.async_send_mqtt = AsyncMock(
+            side_effect=[None, HomeAssistantError("down")]
+        )
+        entity = _push_switch(manager)
+        with patch.object(manager.store, "async_save", AsyncMock()) as save:
+            await entity.async_turn_off()
+
+        assert _sent(manager) == [{"c4_cmd": "c4.dmx.amb 01 00"}, READ]
+        save.assert_awaited_once()
+        assert not entity.is_on
 
     async def test_failed_write_is_not_saved(
         self, manager: Control4Manager, dimmer_state: DeviceState
@@ -238,13 +259,13 @@ class TestStartupRead:
         manager._maybe_read_ambient(dimmer_state)
         assert list(manager._ambient_queue) == [IEEE_DIMMER]
 
-    def test_known_value_not_read_when_push_is_on(
+    def test_cached_value_still_read_when_push_is_on(
         self,
         manager: Control4Manager,
         dimmer_state: DeviceState,
         dimmer_config: DeviceConfig,
     ) -> None:
-        """With push on, the device keeps the value current itself."""
+        """A device that was factory reset no longer pushes, so it's read."""
         _add(manager, dimmer_state)
         dimmer_config.ambient_push = True
         manager.store.devices[IEEE_DIMMER] = dimmer_config
@@ -252,7 +273,7 @@ class TestStartupRead:
 
         dimmer_state.update_from_mqtt({"ambient_light": 4})
         manager._maybe_read_ambient(dimmer_state)
-        assert not manager._ambient_queue
+        assert list(manager._ambient_queue) == [IEEE_DIMMER]
 
     def test_push_on_without_a_value_is_read(
         self,

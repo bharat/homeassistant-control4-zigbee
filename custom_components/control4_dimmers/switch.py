@@ -18,7 +18,7 @@ from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.const import STATE_ON, EntityCategory
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DEVICE_TYPE_OUTLET, DEVICE_TYPE_SWITCH, DOMAIN, LOGGER
+from .const import DEVICE_TYPE_SWITCH, DOMAIN, LOGGER
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,8 +56,8 @@ async def async_setup_entry(
     def _check_new_switches() -> None:
         new: list[SwitchEntity] = []
         for ieee, state in manager.devices.items():
-            # The outlet has no ambient light sensor (amb answers n01).
-            if ieee not in known_push and state.device_type != DEVICE_TYPE_OUTLET:
+            # Same check as availability: the outlet has no sensor.
+            if ieee not in known_push and manager.has_ambient_sensor(ieee):
                 known_push.add(ieee)
                 new.append(
                     Control4AmbientPushSwitch(

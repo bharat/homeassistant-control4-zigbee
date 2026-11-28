@@ -56,8 +56,7 @@ async def async_setup_entry(
     def _check_new_devices() -> None:
         new_entities: list[EventEntity] = []
         for ieee, state in manager.devices.items():
-            config = manager.store.get_device(ieee)
-            device_type = config.effective_type if config else state.device_type
+            device_type = manager.effective_type(ieee)
             if device_type:
                 slot_ids = DEVICE_TYPE_SLOTS.get(device_type, [])
                 # Load-bearing devices also expose their physical load paddle

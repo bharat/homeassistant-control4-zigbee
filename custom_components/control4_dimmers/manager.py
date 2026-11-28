@@ -515,8 +515,7 @@ class Control4Manager:
         1-6 (an older converter reporting the paddle as button 8 or 9) pass
         through unmapped so they match no slot and drive no load action.
         """
-        config = self._store.get_device(device.ieee_address)
-        device_type = config.effective_type if config else device.device_type
+        device_type = self._effective_type(device)
         if device_type not in (DEVICE_TYPE_DIMMER, DEVICE_TYPE_SWITCH):
             return button
         if not 1 <= button <= SLOT_COUNT:
@@ -2489,11 +2488,13 @@ class Control4Manager:
         """
         Return the device's stored config, or a new one for an ambient setting.
 
-        A new config holds just the ambient settings. Its type is left
-        empty, so the live type keeps deciding as before.
+        A new config holds just the ambient settings and the live type, the
+        way async_configure_device seeds it.
         """
         return self._store.get_device(state.ieee_address) or DeviceConfig(
-            ieee_address=state.ieee_address, friendly_name=state.friendly_name
+            ieee_address=state.ieee_address,
+            friendly_name=state.friendly_name,
+            device_type=state.device_type or "",
         )
 
     async def _send_ambient_cooldown(self, ieee_address: str, seconds: int) -> None:
@@ -2506,17 +2507,11 @@ class Control4Manager:
         """
         Queue one ambient light read for a device, once per start.
 
-        With push off the reading only changes when it is read, so a value
-        republished from Zigbee2MQTT's cache can be hours old. With push on
-        the device sends changes itself, so a value already known is
-        current and needs no read.
+        A value republished from Zigbee2MQTT's cache can be hours old, even
+        with push on: a device that was factory reset no longer pushes.
         """
         ieee = device.ieee_address
-        if (
-            not self.has_ambient_sensor(ieee)
-            or ieee in self._ambient_requested
-            or (self.ambient_push_enabled(ieee) and "ambient_light" in device.raw)
-        ):
+        if not self.has_ambient_sensor(ieee) or ieee in self._ambient_requested:
             return
         self._ambient_requested.add(ieee)
         self._ambient_queue.append(ieee)
@@ -2542,8 +2537,9 @@ class Control4Manager:
 
         On writes the push cooldown (param 04) first, so the first pushes
         already use it, then mode 02 (param 01), which pushes on change.
-        Off writes mode 00 back and reads the level once, since nothing
-        updates it after that until the next read.
+        Off writes mode 00 back, saves, then reads the level once, since
+        nothing updates it after that until the next read. The read is
+        best-effort: the setting is already on the device.
         """
         state = self._devices.get(ieee_address)
         if state is None:
@@ -2556,12 +2552,15 @@ class Control4Manager:
             await self.async_send_mqtt(ieee_address, {"c4_cmd": "c4.dmx.amb 01 02"})
         else:
             await self.async_send_mqtt(ieee_address, {"c4_cmd": "c4.dmx.amb 01 00"})
-            await self.async_send_mqtt(ieee_address, {"c4_query": "c4.dmx.amb 00"})
 
         config = self._ambient_config(state)
         config.ambient_push = enabled
         await self._store.async_save_device(config)
         self.notify_listeners()
+        if not enabled:
+            await self.async_try_send_mqtt(
+                ieee_address, {"c4_query": "c4.dmx.amb 00"}, "ambient light read"
+            )
 
     async def async_set_ambient_push_cooldown(
         self, ieee_address: str, seconds: int

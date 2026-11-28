@@ -24,6 +24,12 @@ from custom_components.control4_dimmers.event import (
 from custom_components.control4_dimmers.event import (
     async_setup_entry as event_async_setup_entry,
 )
+from custom_components.control4_dimmers.light import (
+    Control4DimmerLight,
+)
+from custom_components.control4_dimmers.light import (
+    async_setup_entry as light_async_setup_entry,
+)
 from custom_components.control4_dimmers.manager import Control4Manager
 from custom_components.control4_dimmers.models import (
     DeviceConfig,
@@ -60,13 +66,19 @@ def _untyped(ieee: str = IEEE_DIMMER) -> DeviceState:
 
 
 async def _setup(
-    hass: HomeAssistant, setup, state: DeviceState, registered: list[tuple[str, str]]
+    hass: HomeAssistant,
+    setup,
+    state: DeviceState,
+    registered: list[tuple[str, str]],
+    config: DeviceConfig | None = None,
 ) -> tuple[Control4Manager, list]:
     """Run a platform's setup with entities left in the registry by a prior run."""
     entry = MockConfigEntry(domain=DOMAIN, data={"mqtt_topic": "zigbee2mqtt"})
     entry.add_to_hass(hass)
     with patch("custom_components.control4_dimmers.store.Store"):
         store = Control4Store(hass, entry.entry_id)
+    if config is not None:
+        store.devices[config.ieee_address] = config
     manager = Control4Manager(hass, entry, store)
     manager._devices[state.ieee_address] = state
     ent_reg = er.async_get(hass)
@@ -322,3 +334,44 @@ class TestLoadSensors:
             [("sensor", f"{IEEE_KEYPAD}_c4_load_power")],
         )
         assert not [e for e in added if isinstance(e, Control4LoadSensor)]
+
+
+class TestAmbientOnlyConfig:
+    """A device whose only stored settings are the ambient ones."""
+
+    async def _ambient_config(self, hass: HomeAssistant) -> DeviceConfig:
+        """Turn push on for a dimmer never saved in the card."""
+        state = _untyped()
+        state.device_type = "dimmer"
+        manager, _added = await _setup(hass, light_async_setup_entry, state, [])
+        manager.async_send_mqtt = AsyncMock()
+        with patch.object(manager.store, "async_save", AsyncMock()):
+            await manager.async_set_ambient_push(IEEE_DIMMER, enabled=True)
+        config = manager.store.get_device(IEEE_DIMMER)
+        assert config is not None
+        return config
+
+    async def test_light_and_remap_after_reload(self, hass: HomeAssistant) -> None:
+        """The stored type keeps the light and the bottom half before the state."""
+        config = await self._ambient_config(hass)
+        state = _untyped()
+        manager, added = await _setup(
+            hass, light_async_setup_entry, state, [], config=config
+        )
+        assert [type(e) for e in added] == [Control4DimmerLight]
+        assert manager._button_slot(state, 6) == 5
+
+    async def test_empty_stored_type_falls_back_to_the_live_type(
+        self, hass: HomeAssistant
+    ) -> None:
+        """A config saved with no type, by an earlier build, doesn't hide it."""
+        state = _untyped()
+        state.device_type = "dimmer"
+        config = DeviceConfig(
+            ieee_address=IEEE_DIMMER, friendly_name="Kitchen", ambient_push=True
+        )
+        manager, added = await _setup(
+            hass, light_async_setup_entry, state, [], config=config
+        )
+        assert [type(e) for e in added] == [Control4DimmerLight]
+        assert manager._button_slot(state, 6) == 5
