@@ -176,7 +176,9 @@ class TestDimmingNumbers:
             _untyped(),
             [("number", f"{IEEE_DIMMER}_dimming_01")],
         )
-        assert [e.unique_id for e in added] == [f"{IEEE_DIMMER}_dimming_01"]
+        assert [e.unique_id for e in added if isinstance(e, Control4DimmingNumber)] == [
+            f"{IEEE_DIMMER}_dimming_01"
+        ]
 
     async def test_known_keypad_gets_no_numbers_even_if_registered(
         self, hass: HomeAssistant
@@ -189,7 +191,7 @@ class TestDimmingNumbers:
             state,
             [("number", f"{IEEE_KEYPAD}_dimming_01")],
         )
-        assert added == []
+        assert not [e for e in added if isinstance(e, Control4DimmingNumber)]
 
     async def test_restored_value_shows_until_the_device_reports(
         self, hass: HomeAssistant
@@ -200,7 +202,7 @@ class TestDimmingNumbers:
             _untyped(),
             [("number", f"{IEEE_DIMMER}_dimming_01")],
         )
-        number: Control4DimmingNumber = added[0]
+        number = next(e for e in added if isinstance(e, Control4DimmingNumber))
         number.hass = hass
         with patch.object(
             number,
@@ -231,7 +233,7 @@ class TestDimmingNumbers:
             state,
             [("number", f"{IEEE_DIMMER}_dimming_01")],
         )
-        number: Control4DimmingNumber = added[0]
+        number = next(e for e in added if isinstance(e, Control4DimmingNumber))
         assert number.available
 
         state.device_type = "switch"
@@ -247,7 +249,7 @@ class TestDimmingNumbers:
             state,
             [("number", f"{IEEE_DIMMER}_dimming_01")],
         )
-        number: Control4DimmingNumber = added[0]
+        number = next(e for e in added if isinstance(e, Control4DimmingNumber))
 
         state.device_type = "dimmer"
         assert number.available
@@ -263,7 +265,7 @@ class TestLoadSwitch:
         _manager, added = await _setup(
             hass, switch_async_setup_entry, state, [("switch", f"{IEEE_DIMMER}_switch")]
         )
-        switch: Control4LoadSwitch = added[0]
+        switch = next(e for e in added if isinstance(e, Control4LoadSwitch))
         switch.hass = hass
         switch.async_write_ha_state = MagicMock()
         with patch.object(
@@ -286,7 +288,7 @@ class TestLoadSwitch:
         _manager, added = await _setup(
             hass, switch_async_setup_entry, state, [("switch", f"{IEEE_DIMMER}_switch")]
         )
-        switch: Control4LoadSwitch = added[0]
+        switch = next(e for e in added if isinstance(e, Control4LoadSwitch))
         switch.async_write_ha_state = MagicMock()
         state.device_type = "dimmer"
         switch._on_manager_update()

@@ -85,7 +85,7 @@ class TestLoadRepair:
         with patch("custom_components.control4_dimmers.store.Store") as mock_cls:
             Control4Store(MagicMock(), "entry1")
         kwargs = mock_cls.__getitem__.return_value.call_args_list[0].kwargs
-        assert kwargs["minor_version"] == STORAGE_MINOR_VERSION == 2
+        assert kwargs["minor_version"] == STORAGE_MINOR_VERSION == 3
 
     async def test_clean_config_is_untouched(self) -> None:
         store = _store_with({"devices": {IEEE_KEYPAD: _raw_device()}})

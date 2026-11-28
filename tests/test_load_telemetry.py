@@ -48,6 +48,11 @@ async def _setup(
     return added
 
 
+def _dimming(added: list) -> list:
+    """Drop the ambient push cooldown every device with a sensor gets."""
+    return [e for e in added if isinstance(e, Control4DimmingNumber)]
+
+
 def test_rarely_used_entities_are_disabled_by_default() -> None:
     """Dimming settings and unidentified fields stay out of the way until enabled."""
     assert not any(d.entity_registry_enabled_default for d in DIMMING_NUMBERS)
@@ -119,8 +124,8 @@ async def test_dimming_numbers_read_and_write(
     dimmer_state.update_from_mqtt({"c4_tv_02": 750})
     added = await _setup(manager, number_async_setup_entry)
 
-    assert len(added) == 1
-    number = added[0]
+    assert len(_dimming(added)) == 1
+    number = _dimming(added)[0]
     assert isinstance(number, Control4DimmingNumber)
     assert number.native_value == 750
 
@@ -131,7 +136,7 @@ async def test_dimming_numbers_read_and_write(
 
     dimmer_state.update_from_mqtt({f"c4_tv_{d.key}": 0 for d in DIMMING_NUMBERS})
     manager.notify_listeners()
-    assert len(added) == len(DIMMING_NUMBERS)
+    assert len(_dimming(added)) == len(DIMMING_NUMBERS)
 
 
 async def test_relay_type_gets_no_numbers(
@@ -142,7 +147,7 @@ async def test_relay_type_gets_no_numbers(
     _add(manager, dimmer_state)
     dimmer_state.update_from_mqtt({f"c4_tv_{d.key}": 0 for d in DIMMING_NUMBERS})
 
-    assert await _setup(manager, number_async_setup_entry) == []
+    assert _dimming(await _setup(manager, number_async_setup_entry)) == []
 
 
 async def test_relay_model_gets_no_numbers_despite_type(
@@ -155,7 +160,7 @@ async def test_relay_model_gets_no_numbers_despite_type(
         {"c4_model": "C4-SW120277"} | {f"c4_tv_{d.key}": 0 for d in DIMMING_NUMBERS}
     )
 
-    assert await _setup(manager, number_async_setup_entry) == []
+    assert _dimming(await _setup(manager, number_async_setup_entry)) == []
 
 
 @pytest.mark.parametrize("device_type", ["outlet", "keypad"])
@@ -167,7 +172,7 @@ async def test_no_numbers_without_dimmable_load(
     _add(manager, dimmer_state)
     dimmer_state.update_from_mqtt({f"c4_tv_{d.key}": 0 for d in DIMMING_NUMBERS})
 
-    assert await _setup(manager, number_async_setup_entry) == []
+    assert _dimming(await _setup(manager, number_async_setup_entry)) == []
 
 
 def test_outlet_dimming_table_not_read(

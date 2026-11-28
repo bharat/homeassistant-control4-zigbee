@@ -20,7 +20,6 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    LIGHT_LUX,
     EntityCategory,
     UnitOfApparentPower,
     UnitOfElectricCurrent,
@@ -243,13 +242,19 @@ class Control4DeviceSensor(SensorEntity):
 
 
 class Control4AmbientLightSensor(SensorEntity):
-    """Sensor entity for the device's ambient light level."""
+    """
+    Sensor entity for the device's ambient light level.
+
+    The value is the sensor's raw reading, 0-255, not lux: nothing maps it
+    to a calibrated unit, so it has no device class or unit. The state
+    class keeps it a numeric sensor with a graph and statistics.
+    """
 
     _attr_should_poll = False
     _attr_has_entity_name = True
     _attr_name = "Ambient Light"
-    _attr_device_class = SensorDeviceClass.ILLUMINANCE
-    _attr_native_unit_of_measurement = LIGHT_LUX
+    _attr_icon = "mdi:brightness-5"
+    _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
         self,
@@ -269,6 +274,11 @@ class Control4AmbientLightSensor(SensorEntity):
             "manufacturer": "Control4",
             "model": model_id or None,
         }
+
+    @property
+    def available(self) -> bool:
+        """Return False for a device without a sensor, such as the outlet."""
+        return self._manager.has_ambient_sensor(self._ieee)
 
     @property
     def native_value(self) -> int | None:

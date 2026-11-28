@@ -67,7 +67,16 @@ STORAGE_VERSION: Final = 1
 # file (Home Assistant only refuses a newer major version), so rolling back
 # never strands a user's stored config. 1.2 validates stored values on load
 # (colors, slot ids and sizes, types); see store.sanitize_device_config.
-STORAGE_MINOR_VERSION: Final = 2
+# 1.3 adds the optional per-device ambient_push flag and push cooldown.
+STORAGE_MINOR_VERSION: Final = 3
+
+# Minimum seconds between the ambient light pushes of a device with push
+# turned on (c4.dmx.amb param 04, written in milliseconds). The firmware
+# default is 5 s; a room of switches fading together adds up, so the
+# integration defaults to 60 s. Adjustable per device within these bounds.
+AMBIENT_PUSH_COOLDOWN_DEFAULT: Final = 60
+AMBIENT_PUSH_COOLDOWN_MIN: Final = 5
+AMBIENT_PUSH_COOLDOWN_MAX: Final = 3600
 
 C4_MANUFACTURER_NAME: Final = "Control4"
 
