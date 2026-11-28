@@ -620,7 +620,7 @@ is just this health poll, not anything keypad-specific.
 
 ### c4.dmx.amb: Ambient Light
 
-Every dimmer, keypad and relay switch has an ambient light sensor behind the small window at the bottom of the paddle. The outlet (C4-V-ROSW120) has none and answers `n01` to every `c4.dmx.amb` command. `c4.dmx.amb NN` reads parameter `NN`, and `c4.dmx.amb NN <value>` writes it. A write that replies `000` was accepted, but only a read-back shows whether the value was stored (param 05 accepts writes and keeps its value).
+The wall switches have an ambient light sensor behind the small window at the bottom of the paddle: every C4-APD120, C4-KD120 and C4-SW120277 surveyed answered `c4.dmx.amb` (the C4-KC120277 hasn't been checked). The C4-V-ROSW120 outlet answers `n01` (no such command), so it has none. `c4.dmx.amb NN` reads parameter `NN`, and `c4.dmx.amb NN <value>` writes it. A write that replies `000` was accepted, but only a read-back shows whether the value was stored (param 05 accepts writes and keeps its value).
 
 The reading is the light at the switch, not the light from its own load: a switch whose load is off reads `ff` when another light in the room is on. It is raw and non-linear, and ordinary room light saturates it, so it can't be turned into lux without calibrating each switch. The integration shows it as a raw 0-255 value with no unit.
 

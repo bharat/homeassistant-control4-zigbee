@@ -350,7 +350,7 @@ Sensing modes:
 - **Source**: Device shares its sensor reading with followers
 - **Follower**: Device uses another device's sensor reading
 
-The `sensor.{name}_ambient_light` entity shows the device's raw 0-255 reading, which is not lux (see RESEARCH.md, "c4.dmx.amb: Ambient Light"). The converter publishes it as `ambient_light`, from a push or from a `c4.dmx.amb 00` read. Push is off by default; the per-device "Ambient light push" config switch turns it on, and the "Ambient light push cooldown" number (disabled by default, 60 s unless changed) sets the minimum time between pushes. With push off, the integration reads the level once at startup and when push is turned off, and never polls. The outlet has no sensor, so it gets neither entity.
+The `sensor.{name}_ambient_light` entity shows the device's raw 0-255 reading, which is not lux (see RESEARCH.md, "c4.dmx.amb: Ambient Light"). The converter publishes it as `ambient_light`, from a push or from a `c4.dmx.amb 00` read. Push is off by default; the per-device "Ambient light push" config switch turns it on, and the "Ambient light push cooldown" number (disabled by default, 60 s unless changed) sets the minimum time between pushes. With push off, the integration reads the level once at startup and when push is turned off, and never polls. Both entities are created on the wall switches; the C4-V-ROSW120 outlet has no sensor, so it gets neither.
 
 The `control4_dimmers.set_ambient_profile` service (future) will push brightness
 profiles to the device firmware.

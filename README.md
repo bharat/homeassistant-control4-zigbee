@@ -358,7 +358,7 @@ The integration reads each device's dimming table once and Zigbee2MQTT keeps the
 
 ### Ambient light
 
-Every dimmer, keypad and relay switch has a light sensor behind the small window at the bottom of the paddle, and gets an **Ambient Light** sensor. It needs a Zigbee2MQTT image whose Control4 converter publishes `ambient_light`; with an older image the sensor stays unknown. The outlet has no sensor, so it gets none.
+Wall switches with a light sensor (the small window at the bottom of the paddle) get an **Ambient Light** sensor. Confirmed on the C4-APD120, C4-KD120 and C4-SW120277; the C4-KC120277 hasn't been checked yet. It needs a Zigbee2MQTT image whose Control4 converter publishes `ambient_light`; with an older image the sensor stays unknown.
 
 The value is the sensor's raw reading from 0 (dark) to 255, not lux: it measures the light at the switch rather than the light from its own load, isn't linear, and reaches 255 in ordinary room light. Use it for comparisons ("darker than 20") rather than as a light level.
 
