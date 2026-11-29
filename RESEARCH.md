@@ -618,6 +618,34 @@ the historical `0g … c4.dmx.key` traffic visible in the
 [2013 debug log](https://www.c4forums.com/forums/topic/13696-what-happened-director-not-accessible-hc800/)
 is just this health poll, not anything keypad-specific.
 
+### c4.dmx.amb: Ambient Light
+
+The wall switches have an ambient light sensor behind the small window at the bottom of the paddle: every C4-APD120, C4-KD120 and C4-SW120277 surveyed answered `c4.dmx.amb` (the C4-KC120277 hasn't been checked). The C4-V-ROSW120 outlet answers `n01` (no such command), so it has none. `c4.dmx.amb NN` reads parameter `NN`, and `c4.dmx.amb NN <value>` writes it. A write that replies `000` was accepted, but only a read-back shows whether the value was stored (param 05 accepts writes and keeps its value).
+
+The reading is the light at the switch, not the light from its own load: a switch whose load is off reads `ff` when another light in the room is on. It is raw and non-linear, and ordinary room light saturates it, so it can't be turned into lux without calibrating each switch. The integration shows it as a raw 0-255 value with no unit.
+
+| Param | Factory value | Writable | What it does |
+|-------|---------------|----------|--------------|
+| `00` | (reading) | No | The reported reading, 0-255, higher is brighter. |
+| `01` | `00` | Yes | Reporting mode. `00`: the reported reading follows the live one, nothing is pushed. `01`: the reported reading freezes at its last value while the live one keeps moving, nothing is pushed. `02`: the device pushes the reading when it changes. `03`: accepted, behaves like `01`. Values from `04` up are untested. |
+| `02` | `00` | Accepts a same-value write | Unknown. |
+| `03` | `1e` | Yes (a written `c8` read back) | Unknown. Not a minimum change in raw counts: at `c8`, changes of about 96 still pushed. At `1e`, a change of 6 did not push, so some minimum change exists. |
+| `04` | `00001388` (5000) | Yes | In push mode, the minimum milliseconds between pushes: a change during the wait is sent with the next push, not on its own. No effect in modes `00`, `01` and `03`. |
+| `05` | `ff` | Accepts writes, keeps `ff` | Probably a constant, such as the sensor's full scale. |
+| `06` | (reading) | No | Two bytes: `<reported> <live>`. |
+| `07`, `08` | | | Reply `v01`, so the list ends at `06`. |
+
+The factory values were the same on every switch surveyed: 65 devices across C4-APD120, C4-SW120277 and C4-KD120.
+
+With mode `02`, the device sends `0t<seq> sa c4.dmx.amb <live> <reported>` (note the byte order is the reverse of param `06`). Switching to mode `02` usually sends one push at once, whose first byte has been `00` each time. Turning push off and on again within a minute sent none, twice; why is unknown, so the integration doesn't rely on that push. The reported byte lags the live one and catches up within about 5 s. Without push, the reading only changes in Home Assistant when it is read, which the integration does once at startup and when push is turned off. Push is off by default; turning it on writes the cooldown (60 s unless changed, `c4.dmx.amb 04 0000ea60`) and then `c4.dmx.amb 01 02`, and turning it off writes `c4.dmx.amb 01 00`. The cooldown is a per-device setting from 5 s to 1 h.
+
+Open questions:
+
+- What params `02` and `03` do, and what makes a change big enough to push.
+- What mode values from `04` up do.
+- Whether the mode survives a power cut. The integration doesn't rewrite it at startup.
+- Whether an auxiliary switch's sensor can be read through its main. It wasn't found in params `00` to `04`, and a test of mode `01` with an auxiliary was inconclusive.
+
 ## What We Built
 
 The result is a bridge that lets Control4 hardware participate fully in a

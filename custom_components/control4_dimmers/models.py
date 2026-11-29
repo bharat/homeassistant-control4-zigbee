@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .const import (
+    AMBIENT_PUSH_COOLDOWN_MAX,
+    AMBIENT_PUSH_COOLDOWN_MIN,
     DEVICE_TYPE_KEYPADDIM,
     DEVICE_TYPE_SWITCH,
     DEVICE_TYPES,
@@ -120,6 +122,11 @@ class DeviceConfig:
     # Keypad backlight color (c4.dmx.blc 00 05). None leaves the device's
     # own setting alone; "000000" turns the backlight off.
     backlight_color: str | None = None
+    # Whether the device pushes its ambient light reading on change
+    # (c4.dmx.amb 01 02). Off by default: push adds Zigbee traffic.
+    ambient_push: bool = False
+    # Seconds between pushes (c4.dmx.amb 04). None uses the default.
+    ambient_push_cooldown: int | None = None
 
     @property
     def effective_type(self) -> str:
@@ -139,6 +146,10 @@ class DeviceConfig:
             d["faceplate_color"] = self.faceplate_color
         if self.backlight_color is not None:
             d["backlight_color"] = self.backlight_color
+        if self.ambient_push:
+            d["ambient_push"] = True
+        if self.ambient_push_cooldown is not None:
+            d["ambient_push_cooldown"] = self.ambient_push_cooldown
         return d
 
     @classmethod
@@ -152,6 +163,8 @@ class DeviceConfig:
             slots=[SlotConfig.from_dict(s) for s in data.get("slots", [])],
             faceplate_color=data.get("faceplate_color"),
             backlight_color=data.get("backlight_color"),
+            ambient_push=data.get("ambient_push") is True,
+            ambient_push_cooldown=valid_cooldown(data.get("ambient_push_cooldown")),
         )
 
 
@@ -225,6 +238,15 @@ class DeviceState:
                 self.button_configs.setdefault(btn, {})["behavior"] = payload[beh_key]
             if mode_key in payload:
                 self.button_configs.setdefault(btn, {})["led_mode"] = payload[mode_key]
+
+
+def valid_cooldown(value: Any) -> int | None:
+    """Return an ambient push cooldown in seconds if it's in range, else None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if AMBIENT_PUSH_COOLDOWN_MIN <= value <= AMBIENT_PUSH_COOLDOWN_MAX:
+        return value
+    return None
 
 
 def valid_hex(value: Any) -> str | None:

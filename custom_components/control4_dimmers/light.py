@@ -48,8 +48,7 @@ async def async_setup_entry(
         for ieee, state in manager.devices.items():
             if ieee in known_dimmers:
                 continue
-            config = manager.store.get_device(ieee)
-            device_type = config.effective_type if config else state.device_type
+            device_type = manager.effective_type(ieee)
             if device_type not in LOAD_DEVICE_TYPES:
                 continue
             known_dimmers.add(ieee)

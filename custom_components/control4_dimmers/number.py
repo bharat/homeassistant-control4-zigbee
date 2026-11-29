@@ -4,6 +4,9 @@ Number platform for Control4 Dimmers.
 Exposes the dimming table (c4.dm.tv): ramp rates, level limits and cold start
 values. An entity appears once the converter has read its parameter, or right
 away when the entity registry shows the device had it before. Relays get none.
+
+Also exposes the ambient light push cooldown on every device with an ambient
+light sensor.
 """
 
 from __future__ import annotations
@@ -12,13 +15,19 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.number import (
     NumberDeviceClass,
+    NumberEntity,
     NumberEntityDescription,
     NumberMode,
     RestoreNumber,
 )
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 
-from .const import DOMAIN, LOGGER
+from .const import (
+    AMBIENT_PUSH_COOLDOWN_MAX,
+    AMBIENT_PUSH_COOLDOWN_MIN,
+    DOMAIN,
+    LOGGER,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -88,10 +97,22 @@ async def async_setup_entry(
 
     manager: Control4Manager = runtime["manager"]
     known: set[tuple[str, str]] = set()
+    known_cooldown: set[str] = set()
 
     def _check_new_numbers() -> None:
-        new: list[Control4DimmingNumber] = []
+        new: list[NumberEntity] = []
         for ieee, state in manager.devices.items():
+            # Same check as availability: the outlet has no sensor.
+            if ieee not in known_cooldown and manager.has_ambient_sensor(ieee):
+                known_cooldown.add(ieee)
+                new.append(
+                    Control4AmbientCooldownNumber(
+                        manager=manager,
+                        ieee_address=ieee,
+                        friendly_name=state.friendly_name,
+                        model_id=state.model_id,
+                    )
+                )
             # Keypads, the outlet and relays have no dimmable load, so a
             # c4_tv_* value from a raw command must not make entities there.
             # Before the type is known (it arrives in the device's state,
@@ -121,7 +142,7 @@ async def async_setup_entry(
                 )
         if new:
             async_add_entities(new)
-            LOGGER.debug("Added %d dimming number entities", len(new))
+            LOGGER.debug("Added %d number entities", len(new))
 
     _check_new_numbers()
     manager.add_listener(_check_new_numbers)
@@ -204,4 +225,73 @@ class Control4DimmingNumber(RestoreNumber):
 
     def _on_manager_update(self) -> None:
         """Refresh state when new data arrives."""
+        self.async_write_ha_state()
+
+
+class Control4AmbientCooldownNumber(NumberEntity):
+    """
+    Minimum time between the device's ambient light pushes.
+
+    Only matters while ambient light push is on: changing it then writes the
+    new value at once; with push off it is saved for the next time push is
+    turned on.
+    """
+
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "Ambient light push cooldown"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_registry_enabled_default = False
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = AMBIENT_PUSH_COOLDOWN_MIN
+    _attr_native_max_value = AMBIENT_PUSH_COOLDOWN_MAX
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+
+    def __init__(
+        self,
+        manager: Control4Manager,
+        ieee_address: str,
+        friendly_name: str,
+        model_id: str,
+    ) -> None:
+        """Initialize the cooldown number entity."""
+        self._manager = manager
+        self._ieee = ieee_address
+        self._unsub_listener: Callable[[], None] | None = None
+        self._attr_unique_id = f"{ieee_address}_ambient_push_cooldown"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, ieee_address)},
+            "name": friendly_name,
+            "manufacturer": "Control4",
+            "model": model_id or None,
+        }
+
+    @property
+    def available(self) -> bool:
+        """Return False for a device without a sensor, such as the outlet."""
+        return self._manager.has_ambient_sensor(self._ieee)
+
+    @property
+    def native_value(self) -> float:
+        """Return the cooldown in seconds."""
+        return self._manager.ambient_push_cooldown(self._ieee)
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Save the cooldown, writing it to the device if push is on."""
+        await self._manager.async_set_ambient_push_cooldown(self._ieee, int(value))
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to manager updates."""
+        self._unsub_listener = self._manager.add_listener(self._on_manager_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Unsubscribe from manager updates."""
+        if self._unsub_listener:
+            self._unsub_listener()
+            self._unsub_listener = None
+
+    def _on_manager_update(self) -> None:
+        """Refresh state when the manager reports new data."""
         self.async_write_ha_state()

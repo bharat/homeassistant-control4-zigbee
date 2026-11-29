@@ -116,10 +116,11 @@ class Control4Store:
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         """Initialize the store."""
-        # Minor 1.1 -> 1.2 needs no reshaping, so there is no migrate
-        # function: Home Assistant hands same-major data through unchanged,
-        # and async_load runs every stored value through
-        # sanitize_device_config, which is what 1.2 introduced.
+        # Minor bumps so far (1.2 validation, 1.3 the optional ambient push
+        # flag and cooldown) need no reshaping, so there is no migrate function: Home
+        # Assistant hands same-major data through unchanged, async_load runs
+        # every stored value through sanitize_device_config, and missing
+        # ambient push fields read as off and the default cooldown.
         self._store = Store[dict[str, Any]](
             hass,
             STORAGE_VERSION,

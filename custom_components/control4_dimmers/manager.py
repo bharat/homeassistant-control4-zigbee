@@ -27,6 +27,7 @@ from .audit import (
     summarize_layers,
 )
 from .const import (
+    AMBIENT_PUSH_COOLDOWN_DEFAULT,
     AUDIT_MODE_HEAL,
     AUDIT_MODES,
     BUTTON_EVENT_TYPES,
@@ -56,6 +57,7 @@ from .models import (
     SlotConfig,
     _extract_color,
     sanitize_payload,
+    valid_cooldown,
     valid_hex,
 )
 from .store import Control4Store  # noqa: TC001
@@ -74,6 +76,10 @@ MIN_SEND_INTERVAL = 0.05
 
 # Seconds between dimming table reads of different devices.
 DIMMING_READ_INTERVAL = 5
+
+# Seconds between ambient light reads of different devices. A read is one
+# frame each way, much less than a dimming table read.
+AMBIENT_READ_INTERVAL = 1
 
 # Read-after-write verification (issue #145). After a single-slot push we
 # read the slot's written parameters back and compare desired vs observed,
@@ -224,6 +230,11 @@ class Control4Manager:
         self._dimming_requested: set[str] = set()
         self._dimming_queue: deque[str] = deque()
         self._dimming_task: asyncio.Task[None] | None = None
+        # Ambient light reads (c4.dmx.amb 00), one per device per start,
+        # spaced out the same way.
+        self._ambient_requested: set[str] = set()
+        self._ambient_queue: deque[str] = deque()
+        self._ambient_task: asyncio.Task[None] | None = None
         # The exact field values the converter's last read-back carried for
         # a slot, captured in _handle_device_state before the pending future
         # resolves. DeviceState merges reads into whatever it already held,
@@ -504,8 +515,7 @@ class Control4Manager:
         1-6 (an older converter reporting the paddle as button 8 or 9) pass
         through unmapped so they match no slot and drive no load action.
         """
-        config = self._store.get_device(device.ieee_address)
-        device_type = config.effective_type if config else device.device_type
+        device_type = self._effective_type(device)
         if device_type not in (DEVICE_TYPE_DIMMER, DEVICE_TYPE_SWITCH):
             return button
         if not 1 <= button <= SLOT_COUNT:
@@ -574,6 +584,9 @@ class Control4Manager:
         if self._dimming_task is not None:
             self._dimming_task.cancel()
             self._dimming_task = None
+        if self._ambient_task is not None:
+            self._ambient_task.cancel()
+            self._ambient_task = None
         if self._led_resync_task is not None:
             self._led_resync_task.cancel()
             self._led_resync_task = None
@@ -620,6 +633,9 @@ class Control4Manager:
         self._drop_missing_devices(seen)
         self._device_list_seen = True
         self._replay_pending_states()
+        for ieee in seen:
+            if (device := self._devices.get(ieee)) is not None:
+                self._maybe_read_ambient(device)
         self.setup_light_tracking()
         self.notify_listeners()
 
@@ -764,6 +780,7 @@ class Control4Manager:
             del self._led_cooldowns[key]
         self._detect_sent.discard(ieee)
         self._dimming_requested.discard(ieee)
+        self._ambient_requested.discard(ieee)
         self._audit_attempts.pop(ieee, None)
         self._audit_summaries.pop(ieee, None)
 
@@ -827,6 +844,7 @@ class Control4Manager:
 
         self._maybe_auto_detect(device)
         self._maybe_read_dimming(device)
+        self._maybe_read_ambient(device)
 
         self.notify_listeners()
 
@@ -2441,6 +2459,131 @@ class Control4Manager:
                 # Let the next state payload from this device queue it again.
                 self._dimming_requested.discard(ieee)
             await asyncio.sleep(DIMMING_READ_INTERVAL)
+
+    def has_ambient_sensor(self, ieee_address: str) -> bool:
+        """
+        Return whether a device has an ambient light sensor.
+
+        Every dimmer, keypad and relay checked has one; the outlet does not
+        (it answers c4.dmx.amb with n01).
+        """
+        device = self._devices.get(ieee_address)
+        if device is None:
+            return False
+        return self._effective_type(device) != DEVICE_TYPE_OUTLET
+
+    def ambient_push_enabled(self, ieee_address: str) -> bool:
+        """Return whether ambient light push is turned on for a device."""
+        config = self._store.get_device(ieee_address)
+        return bool(config and config.ambient_push)
+
+    def ambient_push_cooldown(self, ieee_address: str) -> int:
+        """Return a device's ambient push cooldown in seconds."""
+        config = self._store.get_device(ieee_address)
+        if config and config.ambient_push_cooldown is not None:
+            return config.ambient_push_cooldown
+        return AMBIENT_PUSH_COOLDOWN_DEFAULT
+
+    def _ambient_config(self, state: DeviceState) -> DeviceConfig:
+        """
+        Return the device's stored config, or a new one for an ambient setting.
+
+        A new config holds just the ambient settings and the live type, the
+        way async_configure_device seeds it.
+        """
+        return self._store.get_device(state.ieee_address) or DeviceConfig(
+            ieee_address=state.ieee_address,
+            friendly_name=state.friendly_name,
+            device_type=state.device_type or "",
+        )
+
+    async def _send_ambient_cooldown(self, ieee_address: str, seconds: int) -> None:
+        """Write the push cooldown (param 04, milliseconds)."""
+        await self.async_send_mqtt(
+            ieee_address, {"c4_cmd": f"c4.dmx.amb 04 {seconds * 1000:08x}"}
+        )
+
+    def _maybe_read_ambient(self, device: DeviceState) -> None:
+        """
+        Queue one ambient light read for a device, once per start.
+
+        A value republished from Zigbee2MQTT's cache can be hours old, even
+        with push on: a device that was factory reset no longer pushes.
+        """
+        ieee = device.ieee_address
+        if not self.has_ambient_sensor(ieee) or ieee in self._ambient_requested:
+            return
+        self._ambient_requested.add(ieee)
+        self._ambient_queue.append(ieee)
+        if self._ambient_task is None or self._ambient_task.done():
+            self._ambient_task = self._hass.async_create_background_task(
+                self._async_read_ambient_queue(), "c4_read_ambient"
+            )
+
+    async def _async_read_ambient_queue(self) -> None:
+        """Read queued ambient light levels one device at a time."""
+        while self._ambient_queue:
+            ieee = self._ambient_queue.popleft()
+            if not await self.async_try_send_mqtt(
+                ieee, {"c4_query": "c4.dmx.amb 00"}, "ambient light read"
+            ):
+                # Let the next state payload from this device queue it again.
+                self._ambient_requested.discard(ieee)
+            await asyncio.sleep(AMBIENT_READ_INTERVAL)
+
+    async def async_set_ambient_push(self, ieee_address: str, *, enabled: bool) -> None:
+        """
+        Turn a device's ambient light push on or off, and remember the choice.
+
+        On writes the push cooldown (param 04) first, so the first pushes
+        already use it, then mode 02 (param 01), which pushes on change.
+        Off writes mode 00 back, saves, then reads the level once, since
+        nothing updates it after that until the next read. The read is
+        best-effort: the setting is already on the device.
+        """
+        state = self._devices.get(ieee_address)
+        if state is None:
+            msg = f"Unknown or undiscovered Control4 device: {ieee_address!r}"
+            raise HomeAssistantError(msg)
+        if enabled:
+            await self._send_ambient_cooldown(
+                ieee_address, self.ambient_push_cooldown(ieee_address)
+            )
+            await self.async_send_mqtt(ieee_address, {"c4_cmd": "c4.dmx.amb 01 02"})
+        else:
+            await self.async_send_mqtt(ieee_address, {"c4_cmd": "c4.dmx.amb 01 00"})
+
+        config = self._ambient_config(state)
+        config.ambient_push = enabled
+        await self._store.async_save_device(config)
+        self.notify_listeners()
+        if not enabled:
+            await self.async_try_send_mqtt(
+                ieee_address, {"c4_query": "c4.dmx.amb 00"}, "ambient light read"
+            )
+
+    async def async_set_ambient_push_cooldown(
+        self, ieee_address: str, seconds: int
+    ) -> None:
+        """
+        Set a device's ambient push cooldown, and remember it.
+
+        With push on, the new value is written right away; with push off it
+        is only saved, and written the next time push is turned on.
+        """
+        state = self._devices.get(ieee_address)
+        if state is None:
+            msg = f"Unknown or undiscovered Control4 device: {ieee_address!r}"
+            raise HomeAssistantError(msg)
+        if valid_cooldown(seconds) is None:
+            msg = f"Ambient push cooldown out of range: {seconds!r}"
+            raise HomeAssistantError(msg)
+        if self.ambient_push_enabled(ieee_address):
+            await self._send_ambient_cooldown(ieee_address, seconds)
+        config = self._ambient_config(state)
+        config.ambient_push_cooldown = seconds
+        await self._store.async_save_device(config)
+        self.notify_listeners()
 
     async def async_set_dimming(
         self, ieee_address: str, param: str, value: int

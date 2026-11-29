@@ -146,7 +146,7 @@ HA Device: "Kitchen Dimmer"
 │     attributes: (same structure)
 │
 ├── sensor.kitchen_dimmer_ambient_light   # ambient light sensor
-│     state: lux value
+│     state: raw 0-255 reading
 │
 ├── sensor.kitchen_dimmer_power           # load readings from c4_load_*
 ├── sensor.kitchen_dimmer_voltage         #   (also current, apparent power,
@@ -350,10 +350,7 @@ Sensing modes:
 - **Source**: Device shares its sensor reading with followers
 - **Follower**: Device uses another device's sensor reading
 
-The `sensor.{name}_ambient_light` entity reads the current lux value on demand.
-It is currently created for all devices unconditionally; devices without ambient
-light hardware will show "unknown". A future improvement could defer creation
-until an actual lux reading is received.
+The `sensor.{name}_ambient_light` entity shows the device's raw 0-255 reading, which is not lux (see RESEARCH.md, "c4.dmx.amb: Ambient Light"). The converter publishes it as `ambient_light`, from a push or from a `c4.dmx.amb 00` read. Push is off by default; the per-device "Ambient light push" config switch turns it on, and the "Ambient light push cooldown" number (disabled by default, 60 s unless changed) sets the minimum time between pushes. With push off, the integration reads the level once at startup and when push is turned off, and never polls. Both entities are created on the wall switches; the C4-V-ROSW120 outlet has no sensor, so it gets neither.
 
 The `control4_dimmers.set_ambient_profile` service (future) will push brightness
 profiles to the device firmware.

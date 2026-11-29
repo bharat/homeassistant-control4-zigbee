@@ -50,6 +50,11 @@ async def _run_switch_setup(
     return added
 
 
+def _load_switches(added: list) -> list:
+    """Drop the ambient light push setting every device with a sensor gets."""
+    return [e for e in added if isinstance(e, Control4LoadSwitch)]
+
+
 async def _run_light_setup(
     manager: Control4Manager, mock_hass: MagicMock, mock_entry: MagicMock
 ) -> list:
@@ -200,8 +205,8 @@ class TestSwitchSetup:
     ) -> None:
         manager._devices[IEEE_SWITCH] = _switch_state()
         added = await _run_switch_setup(manager, mock_hass, mock_entry)
-        assert [e.unique_id for e in added] == [f"{IEEE_SWITCH}_switch"]
-        assert isinstance(added[0], Control4LoadSwitch)
+        assert [e.unique_id for e in _load_switches(added)] == [f"{IEEE_SWITCH}_switch"]
+        assert isinstance(_load_switches(added)[0], Control4LoadSwitch)
 
     async def test_no_switch_for_dimmer_or_keypad(
         self,
@@ -219,7 +224,7 @@ class TestSwitchSetup:
             device_type="keypaddim",
         )
         added = await _run_switch_setup(manager, mock_hass, mock_entry)
-        assert added == []
+        assert _load_switches(added) == []
 
     async def test_override_to_switch_creates_entity(
         self, manager: Control4Manager, mock_hass: MagicMock, mock_entry: MagicMock
@@ -233,7 +238,7 @@ class TestSwitchSetup:
             device_type_override=DEVICE_TYPE_SWITCH,
         )
         added = await _run_switch_setup(manager, mock_hass, mock_entry)
-        assert [e.unique_id for e in added] == [f"{IEEE_SWITCH}_switch"]
+        assert [e.unique_id for e in _load_switches(added)] == [f"{IEEE_SWITCH}_switch"]
 
     async def test_switch_appears_after_reclassification(
         self, manager: Control4Manager, mock_hass: MagicMock, mock_entry: MagicMock
@@ -241,7 +246,7 @@ class TestSwitchSetup:
         state = _switch_state(device_type=None)
         manager._devices[IEEE_SWITCH] = state
         added = await _run_switch_setup(manager, mock_hass, mock_entry)
-        assert added == []
+        assert _load_switches(added) == []
 
         # The converter's keypaddim verdict with dim_code 00 arrives later.
         state.update_from_mqtt(
@@ -251,7 +256,7 @@ class TestSwitchSetup:
             }
         )
         manager.notify_listeners()
-        assert [e.unique_id for e in added] == [f"{IEEE_SWITCH}_switch"]
+        assert [e.unique_id for e in _load_switches(added)] == [f"{IEEE_SWITCH}_switch"]
 
     async def test_switch_added_once(
         self, manager: Control4Manager, mock_hass: MagicMock, mock_entry: MagicMock
@@ -260,7 +265,7 @@ class TestSwitchSetup:
         added = await _run_switch_setup(manager, mock_hass, mock_entry)
         manager.notify_listeners()
         manager.notify_listeners()
-        assert len(added) == 1
+        assert len(_load_switches(added)) == 1
 
     async def test_returns_when_runtime_missing(
         self, mock_hass: MagicMock, mock_entry: MagicMock
