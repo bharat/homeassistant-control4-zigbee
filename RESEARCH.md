@@ -639,12 +639,37 @@ The factory values were the same on every switch surveyed: 65 devices across C4-
 
 With mode `02`, the device sends `0t<seq> sa c4.dmx.amb <live> <reported>` (note the byte order is the reverse of param `06`). Switching to mode `02` usually sends one push at once, whose first byte has been `00` each time. Turning push off and on again within a minute sent none, twice; why is unknown, so the integration doesn't rely on that push. The reported byte lags the live one and catches up within about 5 s. Without push, the reading only changes in Home Assistant when it is read, which the integration does once at startup and when push is turned off. Push is off by default; turning it on writes the cooldown (60 s unless changed, `c4.dmx.amb 04 0000ea60`) and then `c4.dmx.amb 01 02`, and turning it off writes `c4.dmx.amb 01 00`. The cooldown is a per-device setting from 5 s to 1 h.
 
+The mode survives a power cut: three switches with push on (`c4.dmx.amb 01 02`) still had it after a 35-minute outage, and the cooldown (param `04`) kept its value as well. See [Power cut survival](#power-cut-survival).
+
 Open questions:
 
 - What params `02` and `03` do, and what makes a change big enough to push.
 - What mode values from `04` up do.
-- Whether the mode survives a power cut. The integration doesn't rewrite it at startup.
 - Whether an auxiliary switch's sensor can be read through its main. It wasn't found in params `00` to `04`, and a test of mode `01` with an auxiliary was inconclusive.
+
+## Power cut survival
+
+Community report from one installation (66 devices on an Ember coordinator). A storm was forecast for 2026-12-01 and made a power cut likely, so a snapshot of every device was taken the day before. The storm did cut the power to the whole house for 35 minutes, and the same reads were taken again after power returned: about 2,000 read-only `c4_query` reads across 66 devices (51 C4-APD120, 9 C4-SW120277, 5 C4-KD120, 1 C4-V-ROSW120). Each reply was checked against the command it answered, and devices that missed reads while the mesh was still settling were read again.
+
+What happened when power returned: every switch blinked its LEDs green, the lights flashed briefly, and then each light went back to its previous state. Zigbee2MQTT came up about 2 minutes after the switches, and it logged at least 90 route errors in its first 6 minutes. Some devices took a few seconds to respond or missed reads in the first hour. A smaller mesh probably settles faster; this is one data point from a large one.
+
+Kept on every device:
+
+- Light state: all 66 devices came back in their pre-cut on/off state, the outlet included. (One light later read as on because someone turned it on by hand about 3 minutes after power returned.)
+- Button configuration (`c4.dmx.btn NN 01`).
+- LED colors (`c4.dmx.led NN 03` and `NN 04`) on every C4-APD120 and C4-SW120277.
+- Keypad backlight color (`c4.dmx.blc 00 05`) and the other `blc` values read (`00 00` to `00 04`, `01 00`, `01 03`).
+- Ambient light mode and cooldown (`c4.dmx.amb 01`, `04`), including three switches that had push on.
+- Dimming table (`c4.dm.tv`): all 585 values.
+
+Changed:
+
+- `c4.dmx.dim` answered differently on 7 of the 56 dimmers: six C4-APD120 went from `01` to `02`, and one C4-KD120 from `02` to `01`. What the value means is not known. Since these are adaptive phase dimmers, it may be load detection redone at power-up rather than a stored setting, but that is unconfirmed. No change in how the lights dim was noticed.
+- On 2 of the 5 C4-KD120 keypads, the LED colors read back on different wires (for example wire `03` before and `04` after). The keypads looked the same afterwards. One possible explanation, not verified, is that wide buttons cover two positions on these keypads.
+
+Keypad backlights: three C4-KD120 keypads whose backlight was already failing (on two of them the blue channel had stopped working before the cut) looked dimmer or broken afterwards, although every `blc` setting read the same as before. With one outage and LEDs that were already failing, it is not known whether the power cut made them worse.
+
+Not checked: the brightness each light came back at. Home Assistant's history only recorded on/off.
 
 ## What We Built
 

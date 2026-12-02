@@ -371,6 +371,18 @@ Two settings in each device's Configuration section control how the reading upda
 
 Push is off by default because it adds Zigbee traffic: a room of switches fading together all report at once. Turn it on for the switches you actually use in automations. Turning push off and on again resends the cooldown to the device.
 
+### After a power outage
+
+Community report (C4-APD120, C4-KD120, C4-SW120277 and C4-V-ROSW120, 66 devices on an Ember coordinator, one 35-minute outage): the switches keep their settings and their last light state through a full power cut. Nothing in Home Assistant or Zigbee2MQTT resends light states or LED colors when power returns, so what you see comes from the switch firmware itself.
+
+When power comes back, each switch blinks its LEDs green, the connected lights flash briefly, and then every light returns to the on/off state it had before the cut. This is the same sequence as the restart after pairing.
+
+The network can be slow for a while afterwards, because every switch reboots at the same moment and the Zigbee mesh has to rebuild its routes. How long this takes depends on the size of the mesh. On a mesh of 66 Control4 devices, commands took a few seconds to land and some reads timed out during the first hour. A smaller mesh may not notice.
+
+If Zigbee2MQTT starts after the switches have already booted (for example because it runs on a server that takes longer to boot), it misses most of the switches' restart reports (`c4.dmx.warn 00 0000`). That's harmless.
+
+When Zigbee2MQTT starts, it republishes each device's last cached state, including the last `c4_response`. Old button pushes from before the outage can show up in the log at startup this way. They are not new messages: their sequence numbers match the ones from before the cut.
+
 ### Troubleshooting
 
 - **Device shows as "Unsupported"**: You are not running the
