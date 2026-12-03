@@ -50,6 +50,7 @@ from .const import (
     OUTLET_MODELS,
     RELAY_MODELS,
     SLOT_COUNT,
+    behavior_wire,
 )
 from .models import (
     DeviceConfig,
@@ -510,7 +511,8 @@ class Control4Manager:
         A dimmer or relay switch has only a top and a bottom half, but the
         wire a half reports on varies by hardware: an APD120 and an SW120277
         both send the bottom half as button 6 (wire 05) while the dimmer
-        layout keeps Bottom on slot 5, where its LED lives. On those types
+        layout keeps Bottom on slot 5, where its LED lives (its load
+        behaviour is written to wire 05 as well, see BEHAVIOR_WIRES). On those types
         buttons 1-3 are the top half and 4-6 the bottom half. Numbers outside
         1-6 (an older converter reporting the paddle as button 8 or 9) pass
         through unmapped so they match no slot and drive no load action.
@@ -1212,7 +1214,35 @@ class Control4Manager:
         self, state: DeviceState, slot_id: int
     ) -> tuple[dict[str, str], dict[str, str]] | None:
         """
-        Read one slot back from the device via the converter.
+        Read one slot back from the device: its LED fields and behaviour.
+
+        The converter's c4_verify_slot N reads everything from wire N - 1.
+        Where the slot's button behaviour is stored on another wire (a
+        dimmer's Bottom slot, see BEHAVIOR_WIRES), the behaviour that read
+        returned belongs to the wrong wire, so it is replaced with the one
+        read from the right wire, or dropped when that wire did not answer
+        (unreadable, never "in sync"). Returns None if a read timed out.
+        """
+        read = await self._read_converter_slot(state, slot_id)
+        if read is None:
+            return None
+        wire = behavior_wire(self._effective_type(state), slot_id)
+        if wire == slot_id - 1:
+            return read
+        behavior_read = await self._read_converter_slot(state, wire + 1)
+        if behavior_read is None:
+            return None
+        led, btn = read
+        btn = {k: v for k, v in btn.items() if k != "behavior"}
+        if "behavior" in behavior_read[1]:
+            btn["behavior"] = behavior_read[1]["behavior"]
+        return led, btn
+
+    async def _read_converter_slot(
+        self, state: DeviceState, slot_id: int
+    ) -> tuple[dict[str, str], dict[str, str]] | None:
+        """
+        Read the converter's slot N (wire N - 1) back from the device.
 
         Publishes a targeted read, awaits the converter's seq-matched
         response (correlated by a future keyed on (ieee, slot)), and
@@ -1810,12 +1840,18 @@ class Control4Manager:
     async def _send_slot_commands(self, state: DeviceState, slot: SlotConfig) -> None:
         """Emit the firmware command sequence for a single slot."""
         wire_id = slot.slot_id - 1
-        # Set firmware button behavior via c4.dmx.btn.
+        # Set firmware button behavior via c4.dmx.btn. The slot's own wire
+        # is always written: the converter reads button_N_behavior back from
+        # it, and a dimmer whose bottom half is on wire 04 needs it. Where
+        # the presses are governed by another wire (a dimmer's Bottom slot,
+        # wire 05 on the APD120, issue #283), that wire is written as well.
         fw_behavior = self._BEHAVIOR_TO_FIRMWARE.get(slot.behavior, 3)
-        await self.async_send_mqtt(
-            state.ieee_address,
-            {"c4_cmd": f"c4.dmx.btn {wire_id:02x} 01 {fw_behavior:02x}"},
-        )
+        btn_wire = behavior_wire(self._effective_type(state), slot.slot_id)
+        for wire in dict.fromkeys((wire_id, btn_wire)):
+            await self.async_send_mqtt(
+                state.ieee_address,
+                {"c4_cmd": f"c4.dmx.btn {wire:02x} 01 {fw_behavior:02x}"},
+            )
         # Select the LED behavior mode via the param 00 / 01 / 02
         # selector trio. Param 00 is the wire whose press triggers
         # the behavior; for push_release this must be the slot's

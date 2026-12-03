@@ -411,6 +411,17 @@ When Zigbee2MQTT starts, it republishes each device's last cached state, includi
   sensor entity to flag them by hand. The Z2M light entity for the device
   still exists; use the integration's `switch.<name>_load` entity instead.
 
+- **A dimmer's bottom paddle sends events but does not switch its light
+  (C4-APD120)**: Upgrade note. Releases up to v2026.11.29 wrote and
+  audited the Bottom button's load behaviour on wire 04, but the
+  firmware acts on wire 05, so a dimmer whose wire 05 held another value
+  ignored its bottom paddle while `audit_config` reported it in sync.
+  After upgrading, run `push_config` on the dimmer once: it now writes
+  the Bottom behaviour to wire 05 as well. `audit_config` (and the
+  periodic audit sweep) now reads wire 05 and reports these dimmers as a
+  firmware mismatch on slot 5; in heal mode the sweep repairs them on
+  its own. Stored configs, slot numbers and entities are unchanged.
+
 - **Pairing fails (orange/yellow blinking, then back to solid green,
   unpaired)**: Open permit-join before pressing top 4x, and scope it to
   a strong Zigbee router physically near the device. Unscoped

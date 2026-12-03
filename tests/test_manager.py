@@ -1755,8 +1755,12 @@ class TestPushSlotConfig:
         ) as mock_mqtt:
             await manager._push_slot_config(dimmer_state, config)
         btn_calls = [c for c in mock_mqtt.call_args_list if "c4.dmx.btn" in str(c)]
-        assert len(btn_calls) == 1
-        assert btn_calls[0][0][1] == {"c4_cmd": "c4.dmx.btn 04 01 01"}
+        # A dimmer's Bottom slot writes its own wire (04) and the wire the
+        # bottom paddle's presses are governed by (05, issue #283).
+        assert [c[0][1] for c in btn_calls] == [
+            {"c4_cmd": "c4.dmx.btn 04 01 01"},
+            {"c4_cmd": "c4.dmx.btn 05 01 01"},
+        ]
 
     @pytest.mark.asyncio
     async def test_fixed_writes_mode_05_from_off_color(
