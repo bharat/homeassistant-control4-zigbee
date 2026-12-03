@@ -151,6 +151,22 @@ DEVICE_TYPE_SLOTS: Final[dict[str, list[int]]] = {
     DEVICE_TYPE_OUTLET: [1],
 }
 
+# Wire that holds a slot's firmware button behaviour (c4.dmx.btn), where it
+# is not the slot's own wire (slot id - 1). A dimmer keeps its Bottom half on
+# slot 5 because its LED is on wire 04, but on the C4-APD120 the bottom paddle
+# itself is wire 05: it reports presses as button 6 and its load behaviour is
+# the one stored on wire 05 (issue #283, confirmed on firmware 5.1.1). Stored
+# slot ids, entity ids and LED commands stay on slot 5 / wire 04.
+BEHAVIOR_WIRES: Final[dict[str, dict[int, int]]] = {
+    DEVICE_TYPE_DIMMER: {5: 0x05},
+}
+
+
+def behavior_wire(device_type: str | None, slot_id: int) -> int:
+    """Return the wire whose c4.dmx.btn behaviour governs a slot's presses."""
+    return BEHAVIOR_WIRES.get(device_type or "", {}).get(slot_id, slot_id - 1)
+
+
 BUTTON_EVENT_TYPES: Final[list[str]] = [
     "pressed",
     "released",
