@@ -1,12 +1,6 @@
 rules:
   # Bronze
-  action-setup:
-    status: todo
-    comment: >
-      Actions are registered in async_setup, but set_led, press_button,
-      send_raw_command, set_slot_led and set_device_type return silently
-      when the entry is not loaded instead of raising
-      ServiceValidationError like the other actions do.
+  action-setup: done
   appropriate-polling:
     status: exempt
     comment: The integration does not poll; all device state is pushed over MQTT.

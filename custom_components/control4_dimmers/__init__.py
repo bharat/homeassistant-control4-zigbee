@@ -455,6 +455,7 @@ async def _ws_event_entities(
 
 async def _svc_set_led(hass: HomeAssistant, call: ServiceCall) -> None:
     """Handle control4_dimmers.set_led service call."""
+    runtime = _require_runtime(hass)
     entity_id = call.data["entity_id"]
     mode = call.data["mode"]
     # Schema-validated six-digit hex; this is spliced into a c4_cmd below.
@@ -466,9 +467,6 @@ async def _svc_set_led(hass: HomeAssistant, call: ServiceCall) -> None:
         return
     ieee, slot_id = resolved
 
-    runtime = _get_runtime(hass)
-    if runtime is None:
-        return
     manager: Control4Manager = runtime["manager"]
 
     device = manager.devices.get(ieee)
@@ -526,6 +524,7 @@ async def _svc_press_button(hass: HomeAssistant, call: ServiceCall) -> None:
                 entity_id=entity_id,
                 permission=POLICY_CONTROL,
             )
+    runtime = _require_runtime(hass)
     resolved = _entity_device(hass, entity_id)
     if resolved is None or resolved[1] is None:
         LOGGER.error("press_button: %s is not a Control4 button entity", entity_id)
@@ -537,11 +536,6 @@ async def _svc_press_button(hass: HomeAssistant, call: ServiceCall) -> None:
         ieee,
         slot_id,
     )
-
-    runtime = _get_runtime(hass)
-    if runtime is None:
-        LOGGER.error("press_button: runtime not loaded")
-        return
 
     event_type = call.data.get("event_type", "pressed")
     manager: Control4Manager = runtime["manager"]
@@ -557,6 +551,7 @@ async def _svc_send_raw_command(hass: HomeAssistant, call: ServiceCall) -> None:
     on the proprietary text protocol verbatim.  Intended for protocol
     experimentation, not normal use.
     """
+    runtime = _require_runtime(hass)
     entity_id = call.data["entity_id"]
     command = call.data["command"]
     resolved = _entity_device(hass, entity_id)
@@ -565,9 +560,6 @@ async def _svc_send_raw_command(hass: HomeAssistant, call: ServiceCall) -> None:
         return
     ieee = resolved[0]
 
-    runtime = _get_runtime(hass)
-    if runtime is None:
-        return
     manager: Control4Manager = runtime["manager"]
     await manager.async_send_mqtt(ieee, {"c4_cmd": command})
 
@@ -581,6 +573,7 @@ async def _svc_set_slot_led(hass: HomeAssistant, call: ServiceCall) -> None:
     without re-flooding the mesh with every other slot's commands
     (issue #144). Fields not provided keep their stored values.
     """
+    runtime = _require_runtime(hass)
     entity_id = call.data["entity_id"]
     resolved = _entity_device(hass, entity_id)
     if resolved is None or resolved[1] is None:
@@ -588,9 +581,6 @@ async def _svc_set_slot_led(hass: HomeAssistant, call: ServiceCall) -> None:
         return
     ieee, slot_id = resolved
 
-    runtime = _get_runtime(hass)
-    if runtime is None:
-        return
     manager: Control4Manager = runtime["manager"]
 
     config = manager.store.get_device(ieee)
@@ -625,6 +615,7 @@ async def _svc_set_slot_led(hass: HomeAssistant, call: ServiceCall) -> None:
 
 async def _svc_set_device_type(hass: HomeAssistant, call: ServiceCall) -> None:
     """Handle control4_dimmers.set_device_type service call."""
+    runtime = _require_runtime(hass)
     entity_id = call.data["entity_id"]
     device_type = call.data["device_type"]
     resolved = _entity_device(hass, entity_id)
@@ -633,9 +624,6 @@ async def _svc_set_device_type(hass: HomeAssistant, call: ServiceCall) -> None:
         return
     ieee = resolved[0]
 
-    runtime = _get_runtime(hass)
-    if runtime is None:
-        return
     manager: Control4Manager = runtime["manager"]
     await manager.async_configure_device(
         ieee_address=ieee,
@@ -1182,6 +1170,17 @@ def _get_runtime(hass: HomeAssistant) -> dict[str, Any] | None:
         if isinstance(data, dict) and "manager" in data:
             return data
     return None
+
+
+def _require_runtime(hass: HomeAssistant) -> dict[str, Any]:
+    """Return the runtime data, or raise when no config entry is loaded."""
+    runtime = _get_runtime(hass)
+    if runtime is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="not_loaded",
+        )
+    return runtime
 
 
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:

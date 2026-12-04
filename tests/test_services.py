@@ -13,11 +13,15 @@ from custom_components.control4_dimmers import (
     _register_services,
     _svc_delete_snapshot,
     _svc_list_snapshots,
+    _svc_press_button,
     _svc_push_config,
     _svc_restore,
+    _svc_send_raw_command,
     _svc_set_device_config,
     _svc_set_device_type,
+    _svc_set_led,
     _svc_set_slot,
+    _svc_set_slot_led,
     _svc_snapshot,
 )
 from custom_components.control4_dimmers.const import DOMAIN
@@ -720,3 +724,39 @@ class TestSnapshotHousekeeping:
             mock_hass, _call({"ieee_address": IEEE, "name": "gone"})
         )
         assert second["deleted"] is False
+
+
+class TestNotLoaded:
+    """Services fail loudly, not silently, when no entry is loaded."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("handler", "data"),
+        [
+            (_svc_set_led, {"entity_id": "event.x", "mode": "on", "color": "ff0000"}),
+            (_svc_press_button, {"entity_id": "event.x"}),
+            (
+                _svc_send_raw_command,
+                {"entity_id": "event.x", "command": "c4.dmx.amb 00"},
+            ),
+            (_svc_set_slot_led, {"entity_id": "event.x", "on_color": "ff0000"}),
+            (_svc_set_device_type, {"entity_id": "event.x", "device_type": "keypad"}),
+        ],
+        ids=[
+            "set_led",
+            "press_button",
+            "send_raw_command",
+            "set_slot_led",
+            "set_device_type",
+        ],
+    )
+    async def test_raises_when_entry_not_loaded(
+        self, mock_hass: MagicMock, handler: Any, data: dict[str, Any]
+    ) -> None:
+        mock_hass.data = {}
+        call = _call(data)
+        call.context.user_id = None
+        with pytest.raises(ServiceValidationError) as err:
+            await handler(mock_hass, call)
+        assert err.value.translation_key == "not_loaded"
+        assert err.value.translation_domain == DOMAIN
