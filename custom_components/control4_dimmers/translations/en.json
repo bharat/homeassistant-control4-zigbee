@@ -37,5 +37,10 @@
         "report": "Report only: log mismatches, do not re-push"
       }
     }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "The Control4 Dimmers integration is not loaded. Check that its config entry is set up and not disabled."
+    }
   }
 }

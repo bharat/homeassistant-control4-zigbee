@@ -297,6 +297,9 @@ class TestSetSlotLedService:
 
     @pytest.mark.asyncio
     async def test_missing_entity_is_noop(self, mock_hass: MagicMock) -> None:
+        self._setup(
+            mock_hass, SlotConfig(slot_id=2, behavior="keypad", led_mode="fixed")
+        )
         mock_hass.states.get.return_value = None
         call = MagicMock()
         call.data = {"entity_id": "event.missing", "led_mode": "fixed"}
