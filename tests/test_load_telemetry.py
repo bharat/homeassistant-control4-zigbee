@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.components.sensor import SensorExtraStoredData
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.control4_dimmers.const import DOMAIN
@@ -230,3 +231,24 @@ def test_dimming_read_skipped_when_cached(
     dimmer_state.update_from_mqtt({"c4_tv_01": 100})
     manager._maybe_read_dimming(dimmer_state)
     assert not manager._dimming_queue
+
+
+@pytest.mark.parametrize("payload", [{"c4_model": "C4-SW120277"}, {}])
+async def test_dimming_write_refused_without_dimming_table(
+    manager: Control4Manager, dimmer_state: DeviceState, payload: dict
+) -> None:
+    """A number made for a dimmer sends nothing once the device has no table."""
+    _add(manager, dimmer_state)
+    dimmer_state.update_from_mqtt({"c4_tv_02": 750})
+    number = _dimming(await _setup(manager, number_async_setup_entry))[0]
+
+    if payload:
+        dimmer_state.update_from_mqtt(payload)
+    else:
+        dimmer_state.device_type = "switch"
+    manager.async_send_mqtt = AsyncMock()
+    with pytest.raises(ServiceValidationError) as err:
+        await number.async_set_native_value(1000)
+
+    assert err.value.translation_key == "no_dimming_table"
+    manager.async_send_mqtt.assert_not_awaited()

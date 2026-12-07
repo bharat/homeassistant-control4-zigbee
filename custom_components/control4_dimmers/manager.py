@@ -14,7 +14,7 @@ from homeassistant.components import mqtt
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Context
 from homeassistant.core import callback as ha_callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
@@ -2624,7 +2624,21 @@ class Control4Manager:
     async def async_set_dimming(
         self, ieee_address: str, param: str, value: int
     ) -> None:
-        """Write one dimming table parameter; the converter publishes the read-back."""
+        """
+        Write one dimming table parameter; the converter publishes the read-back.
+
+        Raises ServiceValidationError for a device without a dimming table,
+        such as one typed as a dimmer before it identified as a relay.
+        """
+        if not self.has_dimming_table(ieee_address):
+            state = self._devices.get(ieee_address)
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_dimming_table",
+                translation_placeholders={
+                    "device": state.friendly_name if state else ieee_address
+                },
+            )
         await self.async_send_mqtt(
             ieee_address, {"c4_cmd": f"c4.dm.tv 00 {param} {value:08x}"}
         )
