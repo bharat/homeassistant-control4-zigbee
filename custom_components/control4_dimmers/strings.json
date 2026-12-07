@@ -39,6 +39,9 @@
     }
   },
   "exceptions": {
+    "no_dimming_table": {
+      "message": "{device} has no dimming table, so dimming settings cannot be sent to it. Only dimmable loads have one."
+    },
     "not_loaded": {
       "message": "The Control4 Dimmers integration is not loaded. Check that its config entry is set up and not disabled."
     }
