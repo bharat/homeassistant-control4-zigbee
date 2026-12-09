@@ -844,8 +844,8 @@ A mismatch is logged at WARNING level before anything is re-pushed, one
 line per field, in a greppable form:
 
 ```
-Audit mismatch device=Entry ieee=0x000fff0000caa8e7 slot=1 field=behavior store=toggle_load cache=load_off firmware=toggle_load layer=cache mode=heal
-Audit verdict device=Entry ieee=0x000fff0000caa8e7 slot=1 layer=cache fields=behavior mode=heal
+Audit mismatch device=Entry ieee=0x000fff0000caa8e7 slot=1 field=behavior store=toggle_load cache=load_off firmware=load_off layer=both mode=heal
+Audit verdict device=Entry ieee=0x000fff0000caa8e7 slot=1 layer=both fields=behavior mode=heal
 ```
 
 `layer` names where the drift lives: `cache` (firmware is right, Z2M's
@@ -854,6 +854,22 @@ device does not), or `both`. A value of `absent` means that layer had
 no reading for the field: for the cache, the integration has not seen
 Zigbee2MQTT publish that key since Home Assistant started (the cache is
 observed as a mirror of Z2M's published state, not queried directly).
+
+A slot whose only disagreement is a stale cache, with the firmware
+answering the stored value for every such field, is not treated as
+drift. The audit's own read-back refreshes Zigbee2MQTT's cached values,
+so there is nothing to re-push: the slot counts as verified, nothing is
+written to the device, and the only trace is a DEBUG line
+(`Audit cache refresh ...`) plus `slots_cache_refreshed` in the
+`audit_config` response. This is the normal aftermath of a whole-device
+push, which Zigbee2MQTT does not cache. A `cache` mismatch is still
+reported when the firmware gave no reading for the field, or when
+another field on the slot drifted in the firmware.
+
+`control4_dimmers.restore` reads every restored slot back after the
+push, so a restore is confirmed (and re-pushed once if it did not land)
+and the cached values are refreshed right away instead of at the next
+audit.
 
 In the default **heal** mode a mismatch is re-pushed once and read
 again, exactly like the write-triggered loop; a mismatch that survives

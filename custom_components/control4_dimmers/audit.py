@@ -178,6 +178,20 @@ def summarize_layers(mismatches: list[AuditMismatch]) -> str | None:
     return DRIFT_LAYER_BOTH
 
 
+def is_cache_only(mismatches: list[AuditMismatch]) -> bool:
+    """
+    Tell whether a slot's mismatches are confined to the Zigbee2MQTT cache.
+
+    True only when every drifted field sits in the cache layer AND the
+    firmware answered with the stored value for it (issue #219). A field
+    the firmware could not read is not proof that the device is right, so
+    it does not qualify.
+    """
+    return bool(mismatches) and all(
+        m.layer == DRIFT_LAYER_CACHE and m.firmware is not None for m in mismatches
+    )
+
+
 def pick_stalest(
     candidates: dict[str, datetime | None],
 ) -> str | None:

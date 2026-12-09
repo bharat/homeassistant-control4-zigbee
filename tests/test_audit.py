@@ -17,11 +17,17 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from custom_components.control4_dimmers import _svc_audit_config
+from custom_components.control4_dimmers import (
+    _svc_audit_config,
+    _svc_restore,
+    _svc_snapshot,
+)
 from custom_components.control4_dimmers.audit import (
+    AuditMismatch,
     FieldReading,
     classify_drift,
     compare_three_way,
+    is_cache_only,
     pick_stalest,
     summarize_layers,
 )
@@ -221,6 +227,13 @@ class _FakeDevice:
                 self.firmware[slot.slot_id] = _matching_payload(slot)
             return
         self.events.append(("state_write", payload))
+
+
+def _call(data: dict[str, Any]) -> MagicMock:
+    """Build a ServiceCall-like mock carrying the given data dict."""
+    call = MagicMock()
+    call.data = data
+    return call
 
 
 def _result(mgr: Control4Manager, ieee: str, slot_id: int) -> dict[str, Any]:
@@ -531,10 +544,10 @@ class TestAuditPass:
         assert res["diverged_layer"] is None
 
     @pytest.mark.asyncio
-    async def test_cache_only_drift_is_classified_and_healed(
+    async def test_cache_only_behavior_drift_is_refreshed_silently(
         self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The incident shape: Z2M cache says load_off, firmware says toggle."""
+        """Z2M cache says load_off, firmware says toggle: the read fixes it."""
         mgr = _build(mock_hass, [IEEE_A], slot_count=1)
         slot = mgr.store.get_device(IEEE_A).slots[0]
         # What the integration last saw Z2M publish for button_1_*.
@@ -550,33 +563,15 @@ class TestAuditPass:
         ):
             summary = await mgr.async_audit_device(IEEE_A)
 
-        assert summary["slots_mismatched"] == 1
-        assert summary["slots_healed"] == 1
-        assert summary["mismatches"] == [
-            {
-                "slot_id": 1,
-                "layer": DRIFT_LAYER_CACHE,
-                "field": "behavior",
-                "store": "toggle_load",
-                "cache": "load_off",
-                "firmware": "toggle_load",
-            }
-        ]
-        line = next(r for r in caplog.records if "Audit mismatch" in r.getMessage())
-        assert line.levelno == logging.WARNING
-        assert (
-            "field=behavior store=toggle_load cache=load_off "
-            "firmware=toggle_load layer=cache mode=heal" in line.getMessage()
-        )
-        # Heal re-pushed slot 1 (wire 00) including the Z2M state write that
-        # refreshes the cached behavior.
-        pushes = [e[1] for e in fake.events if e[0] == "push"]
-        assert pushes
-        assert all(" 00 " in c for c in pushes)
-        assert any(
-            e[0] == "state_write" and e[1].get("button_1_behavior") == "toggle_load"
-            for e in fake.events
-        )
+        # Firmware was right all along, so this is not drift (issue #219):
+        # the read-back refreshed the cached behavior and nothing is written.
+        assert summary["slots_mismatched"] == 0
+        assert summary["slots_healed"] == 0
+        assert summary["slots_cache_refreshed"] == 1
+        assert summary["mismatches"] == []
+        assert caplog.records == []
+        assert fake.events == [("read", 1)]
+        assert mgr._devices[IEEE_A].button_configs[1]["behavior"] == "toggle_load"
         res = _result(mgr, IEEE_A, 1)
         assert res["in_sync"] is True
         assert res["diverged_layer"] is None
@@ -630,9 +625,10 @@ class TestAuditPass:
             summary = await mgr.async_audit_device(IEEE_A)
         # After the read the mirror holds the firmware value...
         assert mgr._devices[IEEE_A].button_configs[1]["behavior"] == "toggle_load"
-        # ...but the verdict still names the cache as the drifted layer.
-        assert summary["mismatches"][0]["cache"] == "load_off"
-        assert summary["mismatches"][0]["layer"] == DRIFT_LAYER_CACHE
+        # ...but the pass still saw the stale pre-read cache. A verdict made
+        # from the post-read mirror would have found nothing to refresh.
+        assert summary["slots_cache_refreshed"] == 1
+        assert summary["slots_mismatched"] == 0
 
     @pytest.mark.asyncio
     async def test_report_mode_logs_but_does_not_heal(
@@ -1032,3 +1028,312 @@ class TestCoverage:
         assert summary["ieee_address"] == IEEE_A
         assert summary["mode"] == AUDIT_MODE_REPORT
         assert summary["slots_checked"] == 1
+
+
+# ── cache-only mismatches are a silent refresh (issue #219) ──────────
+
+
+def _color_build(mock_hass: MagicMock, off: str = "0000ff") -> Control4Manager:
+    """Build a one-slot keypad dimmer whose slot 1 off color is a day color."""
+    mgr = _build(mock_hass, [IEEE_A], slot_count=1)
+    mgr.store.get_device(IEEE_A).slots[0].led_off_color = off
+    return mgr
+
+
+class TestCacheOnlyRefresh:
+    def test_is_cache_only(self) -> None:
+        cache = AuditMismatch("off_color", "0000ff", "000000", "0000ff", "cache")
+        blind = AuditMismatch("off_color", "0000ff", "000000", None, "cache")
+        both = AuditMismatch("on_color", "ffffff", "000000", "000000", "both")
+        assert is_cache_only([cache]) is True
+        assert is_cache_only([cache, cache]) is True
+        assert is_cache_only([]) is False
+        # Firmware did not answer for the field: not proof the device is right.
+        assert is_cache_only([blind]) is False
+        assert is_cache_only([cache, both]) is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", [AUDIT_MODE_HEAL, AUDIT_MODE_REPORT])
+    async def test_cache_only_led_mismatch_is_silent_and_writes_nothing(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture, mode: str
+    ) -> None:
+        """The darken/restore shape: cache 000000, firmware and store agree."""
+        mgr = _color_build(mock_hass)
+        slot = mgr.store.get_device(IEEE_A).slots[0]
+        mgr._devices[IEEE_A].led_colors[1] = {"on": "ffffff", "off": "000000"}
+        fake = _FakeDevice(mgr, IEEE_A, {1: _matching_payload(slot)})
+        with (
+            _fast(),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            patch.object(mgr, "_push_single_slot", wraps=mgr._push_single_slot) as push,
+            caplog.at_level(logging.DEBUG, logger=LOGGER_NAME),
+        ):
+            summary = await mgr.async_audit_device(IEEE_A, mode=mode)
+
+        # No firmware write, no Z2M state write: just the one read.
+        push.assert_not_called()
+        assert fake.events == [("read", 1)]
+        # Not drift: nothing counted as a mismatch or a heal.
+        assert summary["slots_checked"] == 1
+        assert summary["slots_mismatched"] == 0
+        assert summary["slots_healed"] == 0
+        assert summary["slots_unhealed"] == 0
+        assert summary["mismatches"] == []
+        assert summary["slots_cache_refreshed"] == 1
+        # Nothing above DEBUG mentions the slot; the refresh is DEBUG only.
+        loud = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert loud == []
+        assert "Audit mismatch" not in caplog.text
+        assert "Audit healed" not in caplog.text
+        refresh = next(
+            r for r in caplog.records if "Audit cache refresh" in r.getMessage()
+        )
+        assert refresh.levelno == logging.DEBUG
+        assert "off_color(000000->0000ff)" in refresh.getMessage()
+        # The cached value is refreshed and the slot reads as verified.
+        assert mgr._devices[IEEE_A].led_colors[1]["off"] == "0000ff"
+        res = _result(mgr, IEEE_A, 1)
+        assert res["in_sync"] is True
+        assert res["verified_by"] == "audit"
+        assert res["diverged_layer"] is None
+        assert mgr.get_audit_status()["out_of_sync"] == []
+
+    @pytest.mark.asyncio
+    async def test_next_pass_after_refresh_is_clean(self, mock_hass: MagicMock) -> None:
+        mgr = _color_build(mock_hass)
+        slot = mgr.store.get_device(IEEE_A).slots[0]
+        mgr._devices[IEEE_A].led_colors[1] = {"off": "000000"}
+        fake = _FakeDevice(mgr, IEEE_A, {1: _matching_payload(slot)})
+        with _fast(), patch.object(mgr, "async_send_mqtt", new=fake.send):
+            first = await mgr.async_audit_device(IEEE_A)
+            second = await mgr.async_audit_device(IEEE_A)
+        assert first["slots_cache_refreshed"] == 1
+        assert second["slots_cache_refreshed"] == 0
+        assert second["slots_mismatched"] == 0
+
+    @pytest.mark.asyncio
+    async def test_both_layers_still_warn_and_heal(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A restore that never landed: firmware and cache both hold 000000."""
+        mgr = _color_build(mock_hass)
+        mgr._devices[IEEE_A].led_colors[1] = {"on": "ffffff", "off": "000000"}
+        dark = _fw_payload(
+            1, on="ffffff", off="000000", led_mode="follow_load", behavior="toggle_load"
+        )
+        fake = _FakeDevice(mgr, IEEE_A, {1: dark})
+        with (
+            _fast(),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            caplog.at_level(logging.DEBUG, logger=LOGGER_NAME),
+        ):
+            summary = await mgr.async_audit_device(IEEE_A)
+
+        assert summary["slots_mismatched"] == 1
+        assert summary["slots_healed"] == 1
+        assert summary["slots_cache_refreshed"] == 0
+        assert summary["mismatches"] == [
+            {
+                "slot_id": 1,
+                "layer": DRIFT_LAYER_BOTH,
+                "field": "off_color",
+                "store": "0000ff",
+                "cache": "000000",
+                "firmware": "000000",
+            }
+        ]
+        line = next(r for r in caplog.records if "Audit mismatch" in r.getMessage())
+        assert line.levelno == logging.WARNING
+        assert (
+            "field=off_color store=0000ff cache=000000 firmware=000000 "
+            "layer=both mode=heal" in line.getMessage()
+        )
+        healed = next(r for r in caplog.records if "Audit healed" in r.getMessage())
+        assert healed.levelno == logging.WARNING
+        assert "Audit cache refresh" not in caplog.text
+        # The heal wrote the stored off color to firmware.
+        pushes = [e[1] for e in fake.events if e[0] == "push"]
+        assert "c4.dmx.led 00 04 0000ff" in pushes
+        assert _result(mgr, IEEE_A, 1)["in_sync"] is True
+
+    @pytest.mark.asyncio
+    async def test_cache_stale_and_firmware_unread_stays_loud(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Firmware did not answer for the field, so nothing vouches for it."""
+        mgr = _color_build(mock_hass)
+        mgr._devices[IEEE_A].led_colors[1] = {"off": "000000"}
+        # The read-back carries no off color.
+        blind = _fw_payload(
+            1, on="ffffff", led_mode="follow_load", behavior="toggle_load"
+        )
+        fake = _FakeDevice(mgr, IEEE_A, {1: blind}, heal_fixes=False)
+        with (
+            _fast(),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            caplog.at_level(logging.WARNING, logger=LOGGER_NAME),
+        ):
+            summary = await mgr.async_audit_device(IEEE_A)
+        assert summary["slots_mismatched"] == 1
+        assert summary["slots_cache_refreshed"] == 0
+        assert "firmware=absent layer=cache" in caplog.text
+        assert [e for e in fake.events if e[0] == "push"]
+
+    @pytest.mark.asyncio
+    async def test_cache_field_next_to_a_firmware_field_stays_loud(
+        self, mock_hass: MagicMock
+    ) -> None:
+        """One stale cache field does not hide a real firmware drift."""
+        mgr = _color_build(mock_hass)
+        mgr._devices[IEEE_A].led_colors[1] = {"off": "000000"}
+        drifted = _fw_payload(
+            1, on="ffffff", off="0000ff", led_mode="follow_load", behavior="load_off"
+        )
+        fake = _FakeDevice(mgr, IEEE_A, {1: drifted})
+        with _fast(), patch.object(mgr, "async_send_mqtt", new=fake.send):
+            summary = await mgr.async_audit_device(IEEE_A)
+        assert summary["slots_mismatched"] == 1
+        assert summary["slots_healed"] == 1
+        assert summary["slots_cache_refreshed"] == 0
+        assert {m["layer"] for m in summary["mismatches"]} == {
+            DRIFT_LAYER_CACHE,
+            DRIFT_LAYER_FIRMWARE,
+        }
+
+    @pytest.mark.asyncio
+    async def test_cache_the_read_did_not_refresh_stays_loud(
+        self, mock_hass: MagicMock
+    ) -> None:
+        """If the mirror is still stale after the read, heal as before."""
+        mgr = _color_build(mock_hass)
+        slot = mgr.store.get_device(IEEE_A).slots[0]
+        mgr._devices[IEEE_A].led_colors[1] = {"off": "000000"}
+        fake = _FakeDevice(mgr, IEEE_A, {1: _matching_payload(slot)})
+        with (
+            _fast(),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            patch.object(mgr, "_cache_refreshed_by_read", return_value=False),
+        ):
+            summary = await mgr.async_audit_device(IEEE_A)
+        assert summary["slots_mismatched"] == 1
+        assert summary["slots_healed"] == 1
+        assert summary["mismatches"][0]["layer"] == DRIFT_LAYER_CACHE
+
+
+class TestRestoreRefreshesCache:
+    @pytest.mark.asyncio
+    async def test_restore_reads_back_and_refreshes_the_cache(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Darken, restore, audit: the audit finds nothing to do."""
+        mgr = _build(mock_hass, [IEEE_A], slot_count=3)
+        mgr.store._snapshot_store.async_save = AsyncMock()
+        mock_hass.states.async_all.return_value = []
+        config = mgr.store.get_device(IEEE_A)
+        day = {1: "0000ff", 2: "ffff00", 3: "80ff00"}
+        for slot in config.slots:
+            slot.led_off_color = day[slot.slot_id]
+        await _svc_snapshot(mock_hass, _call({"ieee_address": IEEE_A, "name": "pre"}))
+
+        # Night: every slot darkened and verified, so the store, firmware
+        # and the Z2M cache all hold 000000.
+        for slot in config.slots:
+            slot.led_off_color = "000000"
+            mgr._devices[IEEE_A].led_colors[slot.slot_id] = {
+                "on": slot.led_on_color,
+                "off": "000000",
+            }
+        fake = _FakeDevice(
+            mgr, IEEE_A, {s.slot_id: _matching_payload(s) for s in config.slots}
+        )
+        tasks: list[asyncio.Task[None]] = []
+
+        def _create_task(coro: Any, _name: str | None = None) -> asyncio.Task[None]:
+            task = asyncio.ensure_future(coro)
+            tasks.append(task)
+            return task
+
+        mock_hass.async_create_task = _create_task
+        with (
+            _fast(),
+            patch("custom_components.control4_dimmers.manager.VERIFY_SETTLE_MS", 0),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            caplog.at_level(logging.WARNING, logger=LOGGER_NAME),
+        ):
+            restore = _call({"ieee_address": IEEE_A, "name": "pre"})
+            await _svc_restore(mock_hass, restore)
+            # The raw push alone leaves the cached colors dark.
+            assert mgr._devices[IEEE_A].led_colors[1]["off"] == "000000"
+            await asyncio.gather(*tasks)
+
+            # One read-back per restored slot, after the push.
+            assert len(tasks) == 3
+            assert [e for e in fake.events if e[0] == "read"] == [
+                ("read", 1),
+                ("read", 2),
+                ("read", 3),
+            ]
+            for slot_id, color in day.items():
+                assert mgr._devices[IEEE_A].led_colors[slot_id]["off"] == color
+                res = _result(mgr, IEEE_A, slot_id)
+                assert res["in_sync"] is True
+                assert res["verified_by"] == "write"
+            assert mgr._verifying == set()
+
+            # The next audit has nothing to refresh, warn about or heal.
+            before = len(fake.events)
+            summary = await mgr.async_audit_device(IEEE_A)
+        assert summary["slots_checked"] == 3
+        assert summary["slots_mismatched"] == 0
+        assert summary["slots_cache_refreshed"] == 0
+        assert summary["slots_healed"] == 0
+        assert [e[0] for e in fake.events[before:]] == ["read", "read", "read"]
+        assert caplog.records == []
+
+    @pytest.mark.asyncio
+    async def test_restore_that_did_not_land_is_repushed_loudly(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A restore the firmware dropped is still caught, with a warning."""
+        mgr = _build(mock_hass, [IEEE_A], slot_count=1)
+        mgr.store._snapshot_store.async_save = AsyncMock()
+        mock_hass.states.async_all.return_value = []
+        config = mgr.store.get_device(IEEE_A)
+        config.slots[0].led_off_color = "0000ff"
+        await _svc_snapshot(mock_hass, _call({"ieee_address": IEEE_A, "name": "pre"}))
+        config.slots[0].led_off_color = "000000"
+        dark = _matching_payload(config.slots[0])
+        # The device ignores every write: firmware stays dark.
+        fake = _FakeDevice(mgr, IEEE_A, {1: dark}, heal_fixes=False)
+        tasks: list[asyncio.Task[None]] = []
+
+        def _create_task(coro: Any, _name: str | None = None) -> asyncio.Task[None]:
+            task = asyncio.ensure_future(coro)
+            tasks.append(task)
+            return task
+
+        mock_hass.async_create_task = _create_task
+        with (
+            _fast(),
+            patch("custom_components.control4_dimmers.manager.VERIFY_SETTLE_MS", 0),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            caplog.at_level(logging.WARNING, logger=LOGGER_NAME),
+        ):
+            restore = _call({"ieee_address": IEEE_A, "name": "pre"})
+            await _svc_restore(mock_hass, restore)
+            await asyncio.gather(*tasks)
+            assert "Verify mismatch on Entry slot 1: off_color" in caplog.text
+            assert _result(mgr, IEEE_A, 1)["in_sync"] is False
+            caplog.clear()
+            summary = await mgr.async_audit_device(IEEE_A)
+        assert summary["slots_mismatched"] == 1
+        assert summary["slots_cache_refreshed"] == 0
+        assert summary["mismatches"][0]["layer"] == DRIFT_LAYER_BOTH
+        assert "layer=both mode=heal" in caplog.text
+
+    def test_schedule_config_verify_ignores_unknown_device(
+        self, mock_hass: MagicMock
+    ) -> None:
+        mgr = _build(mock_hass, [IEEE_A], slot_count=1)
+        mgr.schedule_config_verify(IEEE_B)
+        mock_hass.async_create_task.assert_not_called()
