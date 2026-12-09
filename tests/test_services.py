@@ -62,6 +62,8 @@ def _make_runtime(
         device_type=device_type,
     )
     mgr._push_slot_config = AsyncMock()
+    # The restore's read-back verify needs a device on the far side.
+    mgr.schedule_config_verify = MagicMock()
     mock_hass.data = {DOMAIN: {"entry1": {"manager": mgr, "store": store}}}
     mock_hass.states.async_all.return_value = []
     ent_reg = fake_entity_registry(mock_hass)
@@ -679,6 +681,9 @@ class TestRestore:
         assert [s.slot_id for s in store.get_device(IEEE).slots] == [1, 2]
         assert [s["slot_id"] for s in result["restored"]["slots"]] == [1, 2]
         mgr._push_slot_config.assert_awaited()
+        # The restored slots are read back, which also refreshes the
+        # Zigbee2MQTT cache (issue #219).
+        mgr.schedule_config_verify.assert_called_once_with(IEEE)
         # The snapshot survives a restore without delete.
         assert store.get_snapshot(IEEE, "saved") is not None
 

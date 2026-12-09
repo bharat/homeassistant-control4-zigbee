@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .audit import (
     AuditMismatch,
     compare_three_way,
+    is_cache_only,
     pick_stalest,
     summarize_layers,
 )
@@ -1103,7 +1104,25 @@ class Control4Manager:
 
     # Whole-device _push_slot_config / push_config are intentionally NOT
     # auto-verified: verifying every slot would multiply mesh read traffic.
-    # Whole-device verification is left as an explicit-only follow-up.
+    # The one exception is a snapshot restore (schedule_config_verify).
+
+    def schedule_config_verify(self, ieee_address: str) -> None:
+        """
+        Schedule a read-back verify for every stored slot of a device.
+
+        Used after a snapshot restore (issue #219). The restore pushes raw
+        firmware commands that Zigbee2MQTT does not cache, so without a
+        read-back its cached LED colors keep the pre-restore values until
+        the next audit. Each read confirms the restore landed (re-pushing
+        once if not) and refreshes the cache. Reads are paced like every
+        other send to the device.
+        """
+        state = self._devices.get(ieee_address)
+        config = self._store.get_device(ieee_address)
+        if state is None or config is None:
+            return
+        for slot in config.slots:
+            self.schedule_slot_verify(state, config, slot.slot_id)
 
     def schedule_slot_verify(
         self, state: DeviceState, config: DeviceConfig, slot_id: int
@@ -1557,6 +1576,7 @@ class Control4Manager:
             "slots_skipped": 0,
             "slots_unread": 0,
             "slots_mismatched": 0,
+            "slots_cache_refreshed": 0,
             "slots_healed": 0,
             "slots_unhealed": 0,
             "mismatches": [],
@@ -1598,11 +1618,12 @@ class Control4Manager:
         summary["finished"] = dt_util.utcnow().isoformat()
         self._audit_summaries[ieee] = summary
         LOGGER.info(
-            "Audit done device=%s checked=%d mismatched=%d healed=%d "
-            "unhealed=%d unread=%d skipped=%d",
+            "Audit done device=%s checked=%d mismatched=%d cache_refreshed=%d "
+            "healed=%d unhealed=%d unread=%d skipped=%d",
             state.friendly_name,
             summary["slots_checked"],
             summary["slots_mismatched"],
+            summary["slots_cache_refreshed"],
             summary["slots_healed"],
             summary["slots_unhealed"],
             summary["slots_unread"],
@@ -1662,6 +1683,25 @@ class Control4Manager:
                 ieee, slot_id, fw_led, fw_btn, in_sync=True, verified_by="audit"
             )
             LOGGER.debug("Audit ok device=%s slot=%d", state.friendly_name, slot_id)
+            return
+
+        if is_cache_only(mismatches) and self._cache_refreshed_by_read(slot, ieee):
+            # Firmware holds the stored values and only Zigbee2MQTT's cache
+            # was stale (issue #219). The read above already refreshed that
+            # cache and our mirror of it, so there is nothing to heal: no
+            # drift warning, no firmware write, not counted as a mismatch.
+            summary["slots_cache_refreshed"] += 1
+            self._record_verify_result(
+                ieee, slot_id, fw_led, fw_btn, in_sync=True, verified_by="audit"
+            )
+            LOGGER.debug(
+                "Audit cache refresh device=%s ieee=%s slot=%d fields=%s; "
+                "firmware matches the store, stale cache refreshed by the read",
+                state.friendly_name,
+                ieee,
+                slot_id,
+                ",".join(f"{m.field}({m.cache}->{m.firmware})" for m in mismatches),
+            )
             return
 
         # Evidence first: every field, every layer, before any heal.
@@ -1737,6 +1777,28 @@ class Control4Manager:
                 layer,
                 AUDIT_HEAL_MAX_RETRIES,
             )
+
+    def _cache_refreshed_by_read(self, slot: SlotConfig, ieee: str) -> bool:
+        """
+        Tell whether the mirror of Zigbee2MQTT's cache now matches the store.
+
+        The converter publishes a read-back under the same button_N_* /
+        c4_led_N_* keys it caches, so a read normally refreshes the cache.
+        This checks that it really did for this slot. Where it did not (a
+        value read from another wire, see BEHAVIOR_WIRES), the cache is
+        still stale and the caller falls back to the loud heal.
+        """
+        device = self._devices.get(ieee)
+        if device is None:
+            return False
+        return not compare_three_way(
+            slot,
+            device.led_colors.get(slot.slot_id, {}),
+            device.button_configs.get(slot.slot_id, {}),
+            {},
+            {},
+            tracked_color=self._tracked_led_color(slot),
+        )
 
     @staticmethod
     def _log_audit_mismatch(

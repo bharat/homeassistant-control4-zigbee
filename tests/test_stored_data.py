@@ -197,6 +197,8 @@ def _runtime(mock_hass: MagicMock) -> tuple[Control4Manager, Control4Store]:
         ieee_address=IEEE_KEYPAD, friendly_name="Theater", device_type="keypad"
     )
     mgr._push_slot_config = AsyncMock()
+    # The restore's read-back verify needs a device on the far side.
+    mgr.schedule_config_verify = MagicMock()
     mock_hass.data = {DOMAIN: {"entry1": {"manager": mgr, "store": store}}}
     return mgr, store
 

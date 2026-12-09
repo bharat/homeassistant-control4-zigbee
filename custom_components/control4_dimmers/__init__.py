@@ -850,6 +850,11 @@ async def _svc_restore(hass: HomeAssistant, call: ServiceCall) -> dict[str, Any]
         backlight_color=restored.backlight_color,
     )
 
+    # Read every slot back: confirms the restore landed and refreshes
+    # Zigbee2MQTT's cached values, which the raw push does not touch
+    # (issue #219). Non-blocking.
+    manager.schedule_config_verify(ieee)
+
     if call.data.get("delete", False):
         await manager.store.async_delete_snapshot(ieee, name)
 
