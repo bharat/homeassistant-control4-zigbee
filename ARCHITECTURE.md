@@ -244,7 +244,8 @@ stored slot back, compare store vs Z2M cache vs firmware, log the
 evidence, then heal (or only report with `mode: report`). The sweep
 itself runs from `Control4Manager.start_audit_sweep`, picking the
 stalest device every `audit_interval` minutes (entry option, 0 disables)
-and reusing the read-after-write verify machinery, per-device pacing,
+and reusing the read-after-write verify machinery, per-device pacing
+(with a shared `MESH_SEND_INTERVAL` across devices in `async_send_mqtt`),
 and the single-slot push path. Coverage is exposed on the per-entry
 diagnostic sensor `Control4AuditSensor`.
 

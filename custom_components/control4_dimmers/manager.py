@@ -76,6 +76,18 @@ if TYPE_CHECKING:
 # (issue #144). Pacing sends this far apart makes delivery reliable.
 MIN_SEND_INTERVAL = 0.05
 
+# Minimum interval (seconds) between consecutive MQTT sends to any two
+# devices (issue #292). The mesh is shared: two keypads each written at
+# the per-device rate double the traffic, and a restore that started in
+# the same second as another automation's LED burst lost most of its
+# writes. Spacing every send this far apart keeps the mesh-wide rate at
+# the one a single device is known to take reliably. A send reserves the
+# next free time and sleeps until then, so there is no queue to grow:
+# each device has at most one send waiting (its own send lock), and the
+# extra wait is bounded by this interval times the number of devices
+# that are sending at the same moment.
+MESH_SEND_INTERVAL = MIN_SEND_INTERVAL
+
 # Seconds between dimming table reads of different devices.
 DIMMING_READ_INTERVAL = 5
 
@@ -109,6 +121,12 @@ AUDIT_HEAL_MAX_RETRIES = 2
 # How long to wait (ms) for the converter's seq-matched read to come back
 # before giving up on a verify pass.
 VERIFY_TIMEOUT_MS = 5000
+
+# What one read-after-write verify pass ended with (issue #292).
+VERIFY_OK = "verified"  # the first read matched
+VERIFY_REPUSHED = "repushed"  # mismatch, the re-push landed
+VERIFY_FAILED = "failed"  # still mismatched after the re-push
+VERIFY_UNREAD = "unread"  # read timed out, publish failed or pass errored
 
 # A single tap emits both c4.dmx.bp (press) and c4.dmx.sc (scene) back to
 # back, and both map to the "pressed" event. Whichever arrives first fires
@@ -216,6 +234,9 @@ class Control4Manager:
         self._send_locks: dict[str, asyncio.Lock] = {}
         self._push_locks: dict[str, asyncio.Lock] = {}
         self._next_send_at: dict[str, float] = {}  # ieee -> monotonic deadline
+        # Earliest monotonic time the next send to any device may go out
+        # (MESH_SEND_INTERVAL, issue #292).
+        self._next_mesh_send_at = 0.0
         # Read-after-write verification state (issue #145). _pending_verifies
         # holds one future per (ieee, slot) we are waiting to read back; it is
         # resolved when a device-state payload carries the matching
@@ -1115,18 +1136,67 @@ class Control4Manager:
         read-back its cached LED colors keep the pre-restore values until
         the next audit. Each read confirms the restore landed (re-pushing
         once if not) and refreshes the cache. Reads are paced like every
-        other send to the device.
+        other send to the device. Once every slot's pass has finished, one
+        line reports the outcome for the whole device (issue #292).
         """
         state = self._devices.get(ieee_address)
         config = self._store.get_device(ieee_address)
         if state is None or config is None:
             return
+        passes: dict[int, asyncio.Task[str]] = {}
         for slot in config.slots:
-            self.schedule_slot_verify(state, config, slot.slot_id)
+            task = self.schedule_slot_verify(state, config, slot.slot_id)
+            if task is not None:
+                passes[slot.slot_id] = task
+        if passes:
+            self._hass.async_create_task(
+                self._log_config_verify(state.friendly_name, passes),
+                f"c4_verify_summary_{ieee_address}",
+            )
+
+    @staticmethod
+    async def _log_config_verify(
+        friendly_name: str, passes: dict[int, asyncio.Task[str]]
+    ) -> None:
+        """
+        Log how a restore's read-back went, once every slot has finished.
+
+        One INFO line when every slot is verified (naming the slots whose
+        re-push landed), or one WARNING naming the slots that still miss
+        after the re-push and the slots that could not be read back.
+        """
+        results = await asyncio.gather(*passes.values(), return_exceptions=True)
+        outcomes = dict(zip(passes, results, strict=True))
+        repushed = [s for s, o in outcomes.items() if o == VERIFY_REPUSHED]
+        failed = [s for s, o in outcomes.items() if o == VERIFY_FAILED]
+        unread = [
+            s
+            for s, o in outcomes.items()
+            if o not in (VERIFY_OK, VERIFY_REPUSHED, VERIFY_FAILED)
+        ]
+        if failed or unread:
+            LOGGER.warning(
+                "Restore verify for %s incomplete: slots %s still out of sync "
+                "after the re-push, slots %s not read back, slots %s verified "
+                "after a re-push (%d of %d verified)",
+                friendly_name,
+                failed or "none",
+                unread or "none",
+                repushed or "none",
+                len(outcomes) - len(failed) - len(unread),
+                len(outcomes),
+            )
+            return
+        LOGGER.info(
+            "Restore verify for %s: all %d slot(s) verified, re-pushed slots: %s",
+            friendly_name,
+            len(outcomes),
+            repushed or "none",
+        )
 
     def schedule_slot_verify(
         self, state: DeviceState, config: DeviceConfig, slot_id: int
-    ) -> None:
+    ) -> asyncio.Task[str] | None:
         """
         Schedule a non-blocking read-back verify for one slot (issue #145).
 
@@ -1146,10 +1216,13 @@ class Control4Manager:
         and its retry re-pushes them on mismatch. If get_device is ever
         changed to return a copy, coalescing would silently skip verifying
         the later write; revisit this guard before making that refactor.
+
+        Returns the verify task (its result is one of the VERIFY_*
+        outcomes), or None when nothing was started.
         """
         slot = self._find_slot(config, slot_id)
         if slot is None:
-            return
+            return None
         key = (state.ieee_address, slot_id)
         if key in self._verifying:
             LOGGER.debug(
@@ -1157,27 +1230,29 @@ class Control4Manager:
                 state.friendly_name,
                 slot_id,
             )
-            return
+            return None
         # Mark in flight synchronously (before the task actually runs) so a
         # second schedule in the same tick sees the guard. The slot object is
         # passed through so _verify_slot / _verify_once do not look it up again.
         self._verifying.add(key)
-        self._hass.async_create_task(
+        return self._hass.async_create_task(
             self._verify_slot(state, config, slot),
             f"c4_verify_{state.ieee_address}_{slot_id}",
         )
 
     async def _verify_slot(
         self, state: DeviceState, config: DeviceConfig, slot: SlotConfig
-    ) -> None:
+    ) -> str:
         """
         Read a slot back after a push and reconcile desired vs observed.
 
         Waits for the firmware to settle, reads the slot, compares. On a
         mismatch it re-pushes the slot once (bounded by VERIFY_MAX_RETRIES)
-        and reads again; a mismatch that survives the retry is logged as an
-        ERROR (the loud, visible failure issue #145 wants). A read timeout
-        stops the pass without retrying forever.
+        and reads again. A re-push that lands is logged at INFO (issue
+        #292), so the log shows the mismatch was fixed; a mismatch that
+        survives the retry is logged as an ERROR (the loud, visible failure
+        issue #145 wants). A read timeout stops the pass without retrying
+        forever. Returns one of the VERIFY_* outcomes.
         """
         slot_id = slot.slot_id
         key = (state.ieee_address, slot_id)
@@ -1190,10 +1265,17 @@ class Control4Manager:
                 if result is None:
                     # Read timed out or the device was removed mid-flight;
                     # already logged. Do not retry forever.
-                    return
+                    return VERIFY_UNREAD
                 if result:
                     # Observed matches desired; recorded verified in _verify_once.
-                    return
+                    if not attempt:
+                        return VERIFY_OK
+                    LOGGER.info(
+                        "Re-push of %s slot %d landed, verified on read-back",
+                        state.friendly_name,
+                        slot_id,
+                    )
+                    return VERIFY_REPUSHED
                 if attempt >= VERIFY_MAX_RETRIES:
                     LOGGER.error(
                         "Verify failed for %s slot %d after %d retry attempt(s); "
@@ -1202,7 +1284,7 @@ class Control4Manager:
                         slot_id,
                         attempt,
                     )
-                    return
+                    return VERIFY_FAILED
                 attempt += 1
                 # Re-push the slot, then read again after a longer settle. The
                 # re-push does not schedule its own verify (this loop owns it).
@@ -1228,6 +1310,7 @@ class Control4Manager:
             # error). This is what guarantees at most one in-flight verify per
             # (ieee, slot), so _pending_verifies[key] can never be overwritten.
             self._verifying.discard(key)
+        return VERIFY_UNREAD
 
     async def _read_slot(
         self, state: DeviceState, slot_id: int
@@ -2770,8 +2853,11 @@ class Control4Manager:
         overrun the Zigbee mesh and get silently dropped (issue #144).
         Ordering is FIFO per device, which keeps c4_cmd commands and the
         button_N_* state writes that describe them in the order they were
-        issued. Sends to different devices use different locks and may
-        overlap. A publish that raises propagates to the caller unchanged.
+        issued. Sends to different devices use different locks but share
+        one mesh-wide pacing: any two sends start at least
+        MESH_SEND_INTERVAL apart, so bursts to several devices at once do
+        not flood the mesh either (issue #292). A publish that raises
+        propagates to the caller unchanged.
 
         The topic addresses the device by IEEE (<base>/<ieee>/set), which
         Zigbee2MQTT accepts alongside the friendly name. Friendly names
@@ -2785,9 +2871,16 @@ class Control4Manager:
             raise HomeAssistantError(msg)
         topic = f"{self.mqtt_topic}/{ieee_address}/set"
         async with self._device_lock(self._send_locks, ieee_address):
-            wait = self._next_send_at.get(ieee_address, 0.0) - time.monotonic()
-            if wait > 0:
-                await asyncio.sleep(wait)
+            # Reserve the next free time on the mesh, no earlier than this
+            # device's own deadline, then sleep until it. Reserving before
+            # sleeping is what spaces concurrent senders apart.
+            now = time.monotonic()
+            send_at = max(
+                now, self._next_send_at.get(ieee_address, 0.0), self._next_mesh_send_at
+            )
+            self._next_mesh_send_at = send_at + MESH_SEND_INTERVAL
+            if send_at > now:
+                await asyncio.sleep(send_at - now)
             if "c4_cmd" in payload:
                 LOGGER.info("MQTT -> %r: %r", state.friendly_name, payload["c4_cmd"])
             try:

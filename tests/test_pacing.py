@@ -14,6 +14,7 @@ import pytest
 from custom_components.control4_dimmers import _svc_set_slot_led
 from custom_components.control4_dimmers.const import DOMAIN
 from custom_components.control4_dimmers.manager import (
+    MESH_SEND_INTERVAL,
     MIN_SEND_INTERVAL,
     Control4Manager,
 )
@@ -172,14 +173,14 @@ class TestSameDevicePacing:
         assert all(g >= MIN_SEND_INTERVAL * 0.9 for g in gaps), gaps
 
 
-# ── (b) Different-device sends are independent ───────────────────────
+# ── (b) Different-device sends interleave, paced mesh-wide ───────────
 
 
-class TestCrossDeviceIndependence:
-    """Sends to two different devices must not serialize against each other."""
+class TestCrossDevicePacing:
+    """Sends to two devices interleave, paced mesh-wide (issue #292)."""
 
     @pytest.mark.asyncio
-    async def test_two_devices_overlap(self, mock_hass: MagicMock) -> None:
+    async def test_two_devices_interleave_and_pace(self, mock_hass: MagicMock) -> None:
         mgr_a, _ = _manager_with_device(mock_hass, ieee=IEEE_A, friendly_name="DeviceA")
         # A single manager can only hold one device map; register both here.
         mgr_a._devices[IEEE_B] = DeviceState(
@@ -199,8 +200,32 @@ class TestCrossDeviceIndependence:
         ):
             await asyncio.gather(_spam(IEEE_A), _spam(IEEE_B))
 
-        # Separate send locks: publishes to the two devices overlap in time.
-        assert rec.max_active >= 2
+        # Separate send locks: neither device waits for the other's whole
+        # burst, the two take turns.
+        order = [topic.split("/")[-2] for topic, _payload, _t in rec.calls]
+        assert order[:4] in (
+            [IEEE_A, IEEE_B, IEEE_A, IEEE_B],
+            [IEEE_B, IEEE_A, IEEE_B, IEEE_A],
+        )
+        # One shared pacing: no two sends on the mesh start closer together
+        # than MESH_SEND_INTERVAL, whichever devices they go to.
+        starts = [t for _topic, _payload, t in rec.calls]
+        gaps = [b - a for a, b in pairwise(starts)]
+        assert len(gaps) == 5
+        assert all(g >= MESH_SEND_INTERVAL * 0.9 for g in gaps), gaps
+
+    @pytest.mark.asyncio
+    async def test_idle_mesh_does_not_delay_a_send(self, mock_hass: MagicMock) -> None:
+        """The shared pacing reserves nothing ahead: a lone send goes at once."""
+        mgr, _ = _manager_with_device(mock_hass, ieee=IEEE_A, friendly_name="DeviceA")
+        rec = _PublishRecorder(hold=0)
+        with patch(
+            "custom_components.control4_dimmers.manager.mqtt.async_publish",
+            new=rec.publish,
+        ):
+            before = time.monotonic()
+            await mgr.async_send_mqtt(IEEE_A, {"c4_cmd": "c4.dmx.led 00 05 ffffff"})
+        assert rec.calls[0][2] - before < MESH_SEND_INTERVAL / 2
 
 
 # ── (c) Changed-slot-only path emits just one slot's commands ────────
