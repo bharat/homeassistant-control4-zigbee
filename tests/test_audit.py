@@ -43,6 +43,7 @@ from custom_components.control4_dimmers.const import (
 )
 from custom_components.control4_dimmers.manager import (
     AUDIT_HEAL_MAX_RETRIES,
+    MESH_SEND_INTERVAL,
     MIN_SEND_INTERVAL,
     Control4Manager,
 )
@@ -1266,8 +1267,9 @@ class TestRestoreRefreshesCache:
             assert mgr._devices[IEEE_A].led_colors[1]["off"] == "000000"
             await asyncio.gather(*tasks)
 
-            # One read-back per restored slot, after the push.
-            assert len(tasks) == 3
+            # One read-back per restored slot, after the push, plus the
+            # task that logs the outcome.
+            assert len(tasks) == 4
             assert [e for e in fake.events if e[0] == "read"] == [
                 ("read", 1),
                 ("read", 2),
@@ -1337,3 +1339,205 @@ class TestRestoreRefreshesCache:
         mgr = _build(mock_hass, [IEEE_A], slot_count=1)
         mgr.schedule_config_verify(IEEE_B)
         mock_hass.async_create_task.assert_not_called()
+
+
+# ── restore outcome logging and mesh-wide pacing (issue #292) ────────
+
+
+class _LossyDevice(_FakeDevice):
+    """
+    A _FakeDevice that loses writes.
+
+    Writes to a slot in lost are dropped until that slot has been read
+    once (the restore's write is lost, the re-push lands). Writes to a
+    slot in stuck are always dropped. A slot in mute never answers a read.
+    """
+
+    def __init__(  # noqa: PLR0913
+        self,
+        mgr: Control4Manager,
+        ieee: str,
+        firmware: dict[int, dict[str, Any]],
+        *,
+        lost: set[int] | None = None,
+        stuck: set[int] | None = None,
+        mute: set[int] | None = None,
+    ) -> None:
+        super().__init__(mgr, ieee, firmware)
+        self.lost = lost or set()
+        self.stuck = stuck or set()
+        self.mute = mute or set()
+
+    async def send(self, ieee: str, payload: dict[str, Any]) -> None:
+        if "c4_cmd" in payload:
+            slot_id = int(payload["c4_cmd"].split()[1], 16) + 1
+            if slot_id in self.lost | self.stuck:
+                self.events.append(("dropped", payload["c4_cmd"]))
+                return
+        if payload.get("c4_verify_slot") in self.mute:
+            self.events.append(("unanswered", payload["c4_verify_slot"]))
+            return
+        await super().send(ieee, payload)
+        if "c4_verify_slot" in payload:
+            self.lost.discard(payload["c4_verify_slot"])
+
+
+def _collect_tasks(mock_hass: MagicMock) -> list[asyncio.Task[Any]]:
+    """Make async_create_task run its coroutines and collect the tasks."""
+    tasks: list[asyncio.Task[Any]] = []
+
+    def _create_task(coro: Any, _name: str | None = None) -> asyncio.Task[Any]:
+        task = asyncio.ensure_future(coro)
+        tasks.append(task)
+        return task
+
+    mock_hass.async_create_task = _create_task
+    return tasks
+
+
+async def _snapshot_day_then_darken(
+    mock_hass: MagicMock, mgr: Control4Manager, ieee: str
+) -> dict[int, dict[str, Any]]:
+    """Snapshot blue off-colors as "pre", darken, return the dark firmware."""
+    mgr.store._snapshot_store.async_save = AsyncMock()
+    mock_hass.states.async_all.return_value = []
+    config = mgr.store.get_device(ieee)
+    for slot in config.slots:
+        slot.led_off_color = "0000ff"
+    await _svc_snapshot(mock_hass, _call({"ieee_address": ieee, "name": "pre"}))
+    for slot in config.slots:
+        slot.led_off_color = "000000"
+    return {s.slot_id: _matching_payload(s) for s in config.slots}
+
+
+class TestRestoreOutcomeAndMeshPacing:
+    @pytest.mark.asyncio
+    async def test_restore_during_another_devices_burst(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """
+        A restore racing writes to a second keypad, on the real send path.
+
+        Every send on the mesh stays paced, every restored slot ends up
+        verified, the slot whose write was lost is re-pushed, and the log
+        says so.
+        """
+        mgr = _build(mock_hass, [IEEE_A, IEEE_B], slot_count=3)
+        dark = await _snapshot_day_then_darken(mock_hass, mgr, IEEE_A)
+        config_b = mgr.store.get_device(IEEE_B)
+        fakes = {
+            IEEE_A: _LossyDevice(mgr, IEEE_A, dark, lost={2}),
+            IEEE_B: _FakeDevice(
+                mgr, IEEE_B, {s.slot_id: _matching_payload(s) for s in config_b.slots}
+            ),
+        }
+        sends: list[tuple[str, float]] = []
+
+        async def _publish(_hass: Any, topic: str, payload: str, qos: int = 0) -> None:
+            ieee = topic.split("/")[-2]
+            sends.append((ieee, time.monotonic()))
+            await fakes[ieee].send(ieee, json.loads(payload))
+
+        async def _burst() -> None:
+            # Another automation recoloring a second keypad.
+            for i in range(18):
+                await mgr.async_send_mqtt(
+                    IEEE_B, {"c4_cmd": f"c4.dmx.led 0{i % 3} 04 00ff00"}
+                )
+
+        tasks = _collect_tasks(mock_hass)
+        with (
+            patch("custom_components.control4_dimmers.manager.VERIFY_SETTLE_MS", 0),
+            patch(
+                "custom_components.control4_dimmers.manager.VERIFY_RETRY_SETTLE_MS", 0
+            ),
+            patch(
+                "custom_components.control4_dimmers.manager.mqtt.async_publish",
+                new=_publish,
+            ),
+            caplog.at_level(logging.INFO, logger=LOGGER_NAME),
+        ):
+            await asyncio.gather(
+                _svc_restore(mock_hass, _call({"ieee_address": IEEE_A, "name": "pre"})),
+                _burst(),
+            )
+            await asyncio.gather(*tasks)
+
+        # The two devices' sends interleave, and no two sends on the mesh
+        # start closer together than the shared interval.
+        order = [ieee for ieee, _t in sends]
+        first_b, last_b = order.index(IEEE_B), len(order) - order[::-1].index(IEEE_B)
+        assert IEEE_A in order[first_b:last_b]
+        gaps = [b - a for (_i, a), (_j, b) in pairwise(sends)]
+        assert all(g >= MESH_SEND_INTERVAL * 0.9 for g in gaps), min(gaps)
+
+        # Every slot is verified; only slot 2 needed its re-push.
+        for slot_id in (1, 2, 3):
+            assert _result(mgr, IEEE_A, slot_id)["in_sync"] is True
+            assert mgr._devices[IEEE_A].led_colors[slot_id]["off"] == "0000ff"
+        assert mgr._verifying == set()
+        dropped = {e[1].split()[1] for e in fakes[IEEE_A].events if e[0] == "dropped"}
+        assert dropped == {"01"}
+        assert "Verify mismatch on Entry slot 2: off_color" in caplog.text
+        assert "Re-push of Entry slot 2 landed, verified on read-back" in caplog.text
+        assert "Re-push of Entry slot 1" not in caplog.text
+        assert (
+            "Restore verify for Entry: all 3 slot(s) verified, re-pushed slots: [2]"
+            in caplog.text
+        )
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    @pytest.mark.asyncio
+    async def test_restore_that_still_misses_names_the_slots(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A slot that misses after the re-push, and an unread one, are named."""
+        mgr = _build(mock_hass, [IEEE_A], slot_count=4)
+        dark = await _snapshot_day_then_darken(mock_hass, mgr, IEEE_A)
+        fake = _LossyDevice(mgr, IEEE_A, dark, lost={2}, stuck={3}, mute={4})
+        tasks = _collect_tasks(mock_hass)
+        with (
+            _fast(),
+            patch("custom_components.control4_dimmers.manager.VERIFY_SETTLE_MS", 0),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            caplog.at_level(logging.INFO, logger=LOGGER_NAME),
+        ):
+            restore = _call({"ieee_address": IEEE_A, "name": "pre"})
+            await _svc_restore(mock_hass, restore)
+            await asyncio.gather(*tasks)
+
+        assert _result(mgr, IEEE_A, 1)["in_sync"] is True
+        assert _result(mgr, IEEE_A, 2)["in_sync"] is True
+        assert _result(mgr, IEEE_A, 3)["in_sync"] is False
+        assert "Re-push of Entry slot 2 landed" in caplog.text
+        assert "Re-push of Entry slot 3 landed" not in caplog.text
+        summary = [r for r in caplog.records if "Restore verify" in r.getMessage()]
+        assert len(summary) == 1
+        assert summary[0].levelno == logging.WARNING
+        assert summary[0].getMessage() == (
+            "Restore verify for Entry incomplete: slots [3] still out of sync "
+            "after the re-push, slots [4] not read back, slots [2] verified "
+            "after a re-push (2 of 4 verified)"
+        )
+
+    @pytest.mark.asyncio
+    async def test_single_slot_repush_outcome_is_logged(
+        self, mock_hass: MagicMock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The per-slot verify (set_slot_led) logs a landed re-push too."""
+        mgr = _build(mock_hass, [IEEE_A], slot_count=2)
+        config = mgr.store.get_device(IEEE_A)
+        firmware = {s.slot_id: _matching_payload(s) for s in config.slots}
+        firmware[2] = _fw_payload(2, on="0000ff", off="123456")
+        fake = _FakeDevice(mgr, IEEE_A, firmware)
+        tasks = _collect_tasks(mock_hass)
+        with (
+            _fast(),
+            patch("custom_components.control4_dimmers.manager.VERIFY_SETTLE_MS", 0),
+            patch.object(mgr, "async_send_mqtt", new=fake.send),
+            caplog.at_level(logging.INFO, logger=LOGGER_NAME),
+        ):
+            mgr.schedule_slot_verify(mgr._devices[IEEE_A], config, 2)
+            assert await asyncio.gather(*tasks) == ["repushed"]
+        assert "Re-push of Entry slot 2 landed, verified on read-back" in caplog.text
+        assert "Restore verify" not in caplog.text

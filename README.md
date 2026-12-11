@@ -829,8 +829,10 @@ picks the single device whose stored config has gone the longest without
 verification (never-verified devices first) and reads back every one of
 its slots. Worst-case staleness is bounded by the interval times the
 device count, and the mesh never sees a burst. Reads use the same
-per-device pacing and serialization as config pushes, and a device with
-a config push in flight is skipped until the next tick.
+pacing and serialization as config pushes (per device, plus one shared
+pacing across all devices so writes to several keypads at once do not
+flood the mesh), and a device with a config push in flight is skipped
+until the next tick.
 
 Each slot is compared three ways:
 
@@ -869,7 +871,10 @@ another field on the slot drifted in the firmware.
 `control4_dimmers.restore` reads every restored slot back after the
 push, so a restore is confirmed (and re-pushed once if it did not land)
 and the cached values are refreshed right away instead of at the next
-audit.
+audit. The log shows how it went: an INFO line for each slot whose
+re-push landed, and one line for the device once every slot is done
+(INFO when all slots are verified, WARNING naming the slots that are
+still out of sync or could not be read back).
 
 In the default **heal** mode a mismatch is re-pushed once and read
 again, exactly like the write-triggered loop; a mismatch that survives
