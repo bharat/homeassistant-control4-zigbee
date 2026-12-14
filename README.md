@@ -51,7 +51,7 @@ To move a device to a new Zigbee mesh, use the **13-4-13** factory reset sequenc
 | [C4-KC120277/240](https://docs.control4.com/docs/product/wireless-configurable-keypad/data-sheet/english/latest) | **Confirmed** (C4-KC120277; 240V expected to work, untested) | Configurable Keypad | N/A | Yes | 6 (configurable slots) | Router |
 | [C4-SW120277/240](https://docs.control4.com/docs/product/wireless-switch-120v-277v/data-sheet/english/latest) | **Community confirmed** (C4-SW120277; 240V expected to work, untested) | Switch (on/off) | No | Top only | 2 (rocker) | Router |
 
-The switch works on/off through a `switch` entity (no brightness slider). Units that answer the dim probe are recognised automatically; the rest need `set_device_type` with `switch` (see Troubleshooting). Its LEDs work on the hardware (community report), but only the top LED can be set from Home Assistant: the integration sends the bottom button's color to LED 05, while the rocker's bottom LED is LED 04.
+The switch works on/off through a `switch` entity (no brightness slider). Units that answer the dim probe are recognised automatically; the rest need `set_device_type` with `switch` (see Troubleshooting). Its LEDs work on the hardware (community report), but only the top LED can be set from Home Assistant: the integration sends the bottom button's color to LED 05, while the rocker's bottom LED is LED 04 ([#277](https://github.com/bharat/homeassistant-control4-zigbee/issues/277)).
 
 All newer Control4 Zigbee devices with manufacturer ID `43981` (`0xABCD`) are expected to work.
 
