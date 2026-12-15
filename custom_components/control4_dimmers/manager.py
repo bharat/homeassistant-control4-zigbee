@@ -3031,7 +3031,15 @@ def _is_outlet(device_info: dict) -> bool:
 
 
 def _is_control4_device(device_info: dict) -> bool:
-    """Check if a Z2M device info dict is a Control4 device."""
+    """Check if a Z2M device info dict is a Control4 wall device."""
+    # Every wall switch, keypad and outlet is a mains-powered router. A
+    # battery end device is something else, such as the SR260 remote, which
+    # upstream Zigbee2MQTT supports with its own definition.
+    if (
+        device_info.get("type") == "EndDevice"
+        or device_info.get("power_source") == "Battery"
+    ):
+        return False
     definition = device_info.get("definition")
     c4 = C4_MANUFACTURER_NAME.lower()
     # Z2M uses "vendor" in definition, but check both for safety

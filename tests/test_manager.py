@@ -77,6 +77,29 @@ class TestIsControl4Device:
         }
         assert _is_control4_device(info) is False
 
+    def test_rejects_battery_end_device(self) -> None:
+        """The SR260 remote is Control4 but not a wall device."""
+        info = {
+            "manufacturer": "Control4",
+            "model_id": "C4-Zigbee",
+            "type": "EndDevice",
+            "power_source": "Battery",
+            "definition": {"vendor": "Control4", "model": "C4-SR260"},
+        }
+        assert _is_control4_device(info) is False
+        assert _is_control4_device({**info, "power_source": "Unknown"}) is False
+        assert _is_control4_device({**info, "type": "Unknown"}) is False
+
+    def test_accepts_mains_router(self) -> None:
+        info = {
+            "manufacturer": "Control4",
+            "model_id": "C4-APD120",
+            "type": "Router",
+            "power_source": "Mains (single phase)",
+            "definition": {"vendor": "Control4", "model": "C4-Zigbee"},
+        }
+        assert _is_control4_device(info) is True
+
     def test_handles_missing_definition(self) -> None:
         assert _is_control4_device({}) is False
         assert _is_control4_device({"definition": None}) is False
