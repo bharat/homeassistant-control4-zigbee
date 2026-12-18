@@ -50,9 +50,9 @@ To move a device to a new Zigbee mesh, use the **13-4-13** factory reset sequenc
 | [C4-APD120/240/277](https://docs.control4.com/docs/product/wireless-adaptive-phase-dimmer/data-sheet/english/latest) | **Confirmed** (C4-APD120; 240V and 277V expected to work, untested) | Adaptive Phase Dimmer | Yes | Yes | 2 (rocker) | Router |
 | [C4-KD120/240/277](https://docs.control4.com/docs/product/wireless-keypad-dimmer/data-sheet/english/latest) | **Confirmed** (C4-KD120; 240V and 277V expected to work, untested) | Keypad Dimmer | Yes | Yes | 6 (rocker + keypad) | Router |
 | [C4-KC120277/240](https://docs.control4.com/docs/product/wireless-configurable-keypad/data-sheet/english/latest) | **Confirmed** (C4-KC120277; 240V expected to work, untested) | Configurable Keypad | N/A | Yes | 6 (configurable slots) | Router |
-| [C4-SW120277/240](https://docs.control4.com/docs/product/wireless-switch-120v-277v/data-sheet/english/latest) | **Community confirmed** (C4-SW120277; 240V expected to work, untested) | Switch (on/off) | No | Top only | 2 (rocker) | Router |
+| [C4-SW120277/240](https://docs.control4.com/docs/product/wireless-switch-120v-277v/data-sheet/english/latest) | **Confirmed** (C4-SW120277; 240V expected to work, untested) | Switch (on/off) | No | Top only | 2 (rocker) | Router |
 
-The switch works on/off through a `switch` entity (no brightness slider). Units that answer the dim probe are recognised automatically; the rest need `set_device_type` with `switch` (see Troubleshooting). Its LEDs work on the hardware (community report), but only the top LED can be set from Home Assistant: the integration sends the bottom button's color to LED 05, while the rocker's bottom LED is LED 04 ([#277](https://github.com/bharat/homeassistant-control4-zigbee/issues/277)).
+The switch works on/off through a `switch` entity (no brightness slider). Units that answer the dim probe are recognised automatically; the rest need `set_device_type` with `switch` (see Troubleshooting). Its LEDs work on the hardware, but only the top LED can be set from Home Assistant: the integration sends the bottom button's color to LED 05, while the rocker's bottom LED is LED 04 ([#277](https://github.com/bharat/homeassistant-control4-zigbee/issues/277)).
 
 All newer Control4 Zigbee devices with manufacturer ID `43981` (`0xABCD`) are expected to work.
 
@@ -81,7 +81,7 @@ Auxiliary keypads have no radio. They wire to a dimmer, switch or fan controller
 
 | Model | Status | Type | Zigbee role |
 | ------- | ------- | ------ | -------- |
-| [C4-KA](https://docs.control4.com/docs/product/auxiliary-keypad/data-sheet/english/latest) | **Community confirmed** (through its main device, [#193](https://github.com/bharat/homeassistant-control4-zigbee/pull/193)) | Auxiliary Keypad | None (no radio) |
+| [C4-KA](https://docs.control4.com/docs/product/auxiliary-keypad/data-sheet/english/latest) | **Confirmed** (through its main device, [#193](https://github.com/bharat/homeassistant-control4-zigbee/pull/193)) | Auxiliary Keypad | None (no radio) |
 | [C4-KA-C](https://docs.control4.com/docs/product/auxiliary-keypad-contemporary/data-sheet/english/latest) | **Likely** (through its main device) | Auxiliary Keypad, Contemporary | None (no radio) |
 | [C4-L-KA](https://help.snapone.com/lux-qs/Content/156_24_LuxLighting_SpecSheet_C4-L-KA.pdf) | **Likely** (through its main device) | Lux Auxiliary Keypad | None (no radio) |
 
@@ -148,7 +148,7 @@ The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620b
 
 | Model | Status | Type | Zigbee role |
 | ------- | ------- | ------ | -------- |
-| [C4-V-ROSW120](https://docs.control4.com/docs/product/receptacle-outlet-switch/data-sheet/english/latest) | **Community confirmed** | Receptacle Outlet Switch (on/off) | Router |
+| [C4-V-ROSW120](https://docs.control4.com/docs/product/receptacle-outlet-switch/data-sheet/english/latest) | **Confirmed** | Receptacle Outlet Switch (on/off) | Router |
 | [C4-V-ODIM120, C4-V-OSW120](https://docs.control4.com/docs/product/plug-in-outlet-dimmer/data-sheet/english/latest) | **Unknown** | Plug-in Outlet Dimmer and Switch | Router (expected) |
 | [C4-V-OOSW120](https://docs.control4.com/docs/product/outdoor-plug-in-outlet-switch/data-sheet/english/latest) | **Unknown** | Outdoor Plug-in Outlet Switch | Router (expected) |
 | [LOZ-5D1, LOZ-5S1](https://docs.control4.com/docs/product/wireless-outlet-dimmer/data-sheet/english/latest) | **Unknown** | Wireless Outlet Dimmer and Switch (older plug-in models) | Router (expected) |
@@ -297,7 +297,7 @@ from the C4 Director — no manual reconfiguration needed.
 
 > [!NOTE]
 > The core procedure below is maintainer-tested on the C4-APD120,
-> C4-KD120, and C4-KC120277. Join behavior and LED patterns appear to
+> C4-KD120, C4-KC120277, and C4-SW120277. Join behavior and LED patterns appear to
 > vary across Control4 models and firmware vintages, so observations
 > contributed from other setups are labeled **community report** with
 > the hardware they were seen on. Read those as "this worked for me and
@@ -308,7 +308,7 @@ from the C4 Director — no manual reconfiguration needed.
 > device (a mains smart plug works well). Scoping permit-join to a
 > nearby router is the single biggest success factor.
 >
-> **Community report (C4-APD120):** Control4 devices that have already
+> **C4-APD120:** Control4 devices that have already
 > been migrated route traffic for the rest of the mesh, but new C4
 > devices did not join *through* them; each new device had to join via
 > the coordinator or a portable router placed nearby.
@@ -333,8 +333,8 @@ action is needed. (The 13-4-13 sequence is an alternative full reset.)
 The LEDs flash to confirm, then blink orange/yellow while searching.
 
 > [!WARNING]
-> **Community report (C4-APD120, C4-KD120, C4-SW120277, migrated from
-> a Director-programmed system): flashing lights.**
+> **C4-APD120, C4-KD120, C4-SW120277 (migrated from a
+> Director-programmed system): flashing lights.**
 > When the device finished joining, it rebooted and the connected light
 > flashed several times before settling on. The flashing could trigger
 > photosensitive epilepsy, so consider keeping anyone sensitive to
@@ -356,15 +356,14 @@ If the device never appears and the LEDs settle back to solid green,
 the search gave up. Check that permit-join is still open and scoped to
 a router near the device, then press top 4x again.
 
-LED patterns observed so far (community-reported rows noted; your
-hardware may differ):
+LED patterns observed so far (your hardware may differ):
 
 | LEDs | Meaning | Seen on |
 |------|---------|---------|
 | All solid green | Unpaired, not searching | All models tested so far |
 | Blinking orange/yellow | Searching for a network | All models tested so far |
-| Orange/yellow, then briefly red, then solid green | Search gave up | Community report: C4-APD120, C4-KD120, C4-SW120277 (migrated from a Director-programmed system) |
-| Fast green blink, then the device reboots | Joined | Community report: C4-APD120, C4-KD120, C4-SW120277 (migrated from a Director-programmed system) |
+| Orange/yellow, then briefly red, then solid green | Search gave up | C4-APD120, C4-KD120, C4-SW120277 (migrated from a Director-programmed system) |
+| Fast green blink, then the device reboots | Joined | C4-APD120, C4-KD120, C4-SW120277 (migrated from a Director-programmed system) |
 
 After a successful join the LEDs reflect the device's state and stored
 programming (the device keeps its LED configuration from the C4
@@ -485,7 +484,7 @@ Each load-bearing device gets two event entities, **Paddle Up** and **Paddle Dow
 
 On 3-way installs these events usually come from the auxiliary switch: a second switch with no Zigbee radio of its own, such as a Control4 [Auxiliary Keypad, C4-KA](https://docs.control4.com/docs/product/auxiliary-keypad/data-sheet/english/latest/auxiliary-keypad-data-sheet-rev-a.pdf). It talks to the Control4 device over the 3-way wiring, and that device reports its presses. An auxiliary has no LEDs, which is the easiest way to tell one apart. On some models these events come from the device's own paddle instead, including a 2-button dimmer with no auxiliary wired.
 
-Community report (C4-KD120): with an auxiliary wired, the device's own rocker reported through its button entities and only the auxiliary fired these events, so check which one fires on your hardware.
+C4-KD120: with an auxiliary wired, the device's own rocker reported through its button entities and only the auxiliary fired these events, so check which one fires on your hardware.
 
 ```yaml
 trigger:
@@ -540,7 +539,7 @@ Push is off by default because it adds Zigbee traffic: a room of switches fading
 
 ### After a power outage
 
-Community report (C4-APD120, C4-KD120, C4-SW120277 and C4-V-ROSW120, 66 devices on an Ember coordinator, one 35-minute outage): the switches keep their settings and their last light state through a full power cut. Nothing in Home Assistant or Zigbee2MQTT resends light states or LED colors when power returns, so what you see comes from the switch firmware itself.
+C4-APD120, C4-KD120, C4-SW120277 and C4-V-ROSW120 (66 devices on an Ember coordinator, one 35-minute outage): the switches keep their settings and their last light state through a full power cut. Nothing in Home Assistant or Zigbee2MQTT resends light states or LED colors when power returns, so what you see comes from the switch firmware itself.
 
 When power comes back, each switch blinks its LEDs green, the connected lights flash briefly, and then every light returns to the on/off state it had before the cut. This is the same sequence as the restart after pairing.
 
@@ -601,7 +600,7 @@ When Zigbee2MQTT starts, it republishes each device's last cached state, includi
   commands on save — they persist across power cycles.
 
 - **Some button LEDs look dimmer than others at the same color**:
-  Community report (observed across a large migrated fleet of dimmers, switches, and keypads): LED brightness was first thought to track load state, but a later side-by-side test points to the individual unit instead. Two C4-APD120 dimmers on firmware 5.1.1, with identical LED colors, dimming settings, and ambient light settings, showed one top LED clearly dimmer than the other while both loads were on. Changing the load level (1% on one, 100% on the other, then the reverse) did not change which LED was dimmer, so load level and wattage don't explain it. This looks like unit-to-unit LED variation or aging. Changing the LED mode (fixed, push/release, or follow load) or color doesn't change it, and there is no known brightness command; the only workaround is to lower the brighter unit's color to match.
+  Observed across a large migrated fleet of dimmers, switches, and keypads: LED brightness was first thought to track load state, but a later side-by-side test points to the individual unit instead. Two C4-APD120 dimmers on firmware 5.1.1, with identical LED colors, dimming settings, and ambient light settings, showed one top LED clearly dimmer than the other while both loads were on. Changing the load level (1% on one, 100% on the other, then the reverse) did not change which LED was dimmer, so load level and wattage don't explain it. This looks like unit-to-unit LED variation or aging. Changing the LED mode (fixed, push/release, or follow load) or color doesn't change it, and there is no known brightness command; the only workaround is to lower the brighter unit's color to match.
 
   Before concluding you are seeing this limitation, compare the
   button's stored on-state and off-state colors (visible in the card
@@ -623,8 +622,8 @@ When Zigbee2MQTT starts, it republishes each device's last cached state, includi
   set to **Load Control** (not Programmable). The integration uses
   the Z2M light entity for load control.
 
-- **All Control4 devices restart at the same time**: Community report
-  (C4-APD120, C4-KD120 and C4-SW120277 on an Ember coordinator): every
+- **All Control4 devices restart at the same time**: C4-APD120,
+  C4-KD120 and C4-SW120277 on an Ember coordinator: every
   device did the LED flash it does after pairing, then came back in its
   previous on/off state. Nothing left the network, and no command was
   sent. Each device reported `c4.dmx.warn 00 0000` when it came back.
