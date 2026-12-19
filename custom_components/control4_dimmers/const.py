@@ -120,8 +120,8 @@ DIMMABLE_TYPES: Final = [DEVICE_TYPE_DIMMER, DEVICE_TYPE_KEYPADDIM]
 # c4_device_type verdict. It only knows codes 01 (dimmer) and 02
 # (keypaddim) and files any other answer under keypaddim, which is how a
 # relay-only switch ends up with a dead brightness slider (issue #189).
-# Relay-only hardware answers 00 (7 of 9 C4-SW120277
-# units), so a keypaddim verdict carrying one of these codes is refined to
+# Relay-only hardware answers 00 (7 of 9 C4-SW120277 units on @vemboy200's
+# setup), so a keypaddim verdict carrying one of these codes is refined to
 # the switch type here. Units that answer nothing at all still need the
 # device_type_override service.
 SWITCH_DIM_CODES: Final = frozenset({"00"})
