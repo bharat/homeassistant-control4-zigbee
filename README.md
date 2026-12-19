@@ -29,6 +29,24 @@ Pairs with a Zigbee2MQTT stack that speaks the Control4 protocol natively
 - See each device's ambient light reading, optionally pushed by the device when it changes.
 - Send raw C4 text protocol commands for experimentation and debugging.
 
+## Screenshots
+
+**The card** shows each keypad and dimmer the way it looks on the wall, with its button names and LED colors. Tap a button to use it.
+
+<img src="https://raw.githubusercontent.com/bharat/homeassistant-control4-zigbee/main/assets/card-keypads.png" alt="The card showing two keypads, a dimmer and a custom keypad" width="600" />
+
+**The card editor** sets the device type, faceplate color and backlight, and configures each button. A button can control the load directly:
+
+<img src="https://raw.githubusercontent.com/bharat/homeassistant-control4-zigbee/main/assets/editor-load-control.png" alt="Editor with a button set to Load Control, Toggle" width="600" />
+
+or run your own actions on tap, double tap and hold, with its own LED colors:
+
+<img src="https://raw.githubusercontent.com/bharat/homeassistant-control4-zigbee/main/assets/editor-slot-actions.png" alt="Editor with a scene button running a script on double tap" width="600" />
+
+**The device page** in Home Assistant shows the device's power and ambient light readings and every button as an event entity you can use in automations.
+
+<img src="https://raw.githubusercontent.com/bharat/homeassistant-control4-zigbee/main/assets/device-page.webp" alt="Device page with sensors, button events and activity" width="600" />
+
 ## Devices
 
 Every Control4 Zigbee device we know of, grouped by what it does. Model numbers come from Control4's data sheets; where Control4 publishes one, the model number links to it (or to the setup guide when there is no data sheet).
