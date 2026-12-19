@@ -649,7 +649,7 @@ Open questions:
 
 ## Power cut survival
 
-Community report from one installation (66 devices on an Ember coordinator). A storm was forecast for 2026-12-01 and made a power cut likely, so a snapshot of every device was taken the day before. The storm did cut the power to the whole house for 35 minutes, and the same reads were taken again after power returned: about 2,000 read-only `c4_query` reads across 66 devices (51 C4-APD120, 9 C4-SW120277, 5 C4-KD120, 1 C4-V-ROSW120). Each reply was checked against the command it answered, and devices that missed reads while the mesh was still settling were read again.
+Tested by @vemboy200 on one installation (66 devices on an Ember coordinator). A storm was forecast for 2026-12-01 and made a power cut likely, so a snapshot of every device was taken the day before. The storm did cut the power to the whole house for 35 minutes, and the same reads were taken again after power returned: about 2,000 read-only `c4_query` reads across 66 devices (51 C4-APD120, 9 C4-SW120277, 5 C4-KD120, 1 C4-V-ROSW120). Each reply was checked against the command it answered, and devices that missed reads while the mesh was still settling were read again.
 
 What happened when power returned: every switch blinked its LEDs green, the lights flashed briefly, and then each light went back to its previous state. Zigbee2MQTT came up about 2 minutes after the switches, and it logged at least 90 route errors in its first 6 minutes. Some devices took a few seconds to respond or missed reads in the first hour. A smaller mesh probably settles faster; this is one data point from a large one.
 

@@ -1,7 +1,7 @@
 {
   "domain": "control4_dimmers",
   "name": "Control4 Zigbee",
-  "codeowners": ["@bharat"],
+  "codeowners": ["@bharat", "@vemboy200"],
   "config_flow": true,
   "dependencies": ["mqtt", "http"],
   "documentation": "https://github.com/bharat/homeassistant-control4-zigbee",

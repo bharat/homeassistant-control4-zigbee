@@ -120,8 +120,8 @@ DIMMABLE_TYPES: Final = [DEVICE_TYPE_DIMMER, DEVICE_TYPE_KEYPADDIM]
 # c4_device_type verdict. It only knows codes 01 (dimmer) and 02
 # (keypaddim) and files any other answer under keypaddim, which is how a
 # relay-only switch ends up with a dead brightness slider (issue #189).
-# Relay-only hardware answers 00 (community report: 7 of 9 C4-SW120277
-# units), so a keypaddim verdict carrying one of these codes is refined to
+# Relay-only hardware answers 00 (7 of 9 C4-SW120277 units on @vemboy200's
+# setup), so a keypaddim verdict carrying one of these codes is refined to
 # the switch type here. Units that answer nothing at all still need the
 # device_type_override service.
 SWITCH_DIM_CODES: Final = frozenset({"00"})
@@ -144,7 +144,7 @@ DEVICE_TYPE_SLOTS: Final[dict[str, list[int]]] = {
     DEVICE_TYPE_DIMMER: [2, 5],
     DEVICE_TYPE_KEYPADDIM: [1, 2, 3, 4, 5, 6],
     DEVICE_TYPE_KEYPAD: [1, 2, 3, 4, 5, 6],
-    # Community report (issue #189): the SW120277 rocker reports its top
+    # Issue #189: the SW120277 rocker reports its top
     # half on wire 01 (button 2) and its bottom half on wire 05 (button 6).
     DEVICE_TYPE_SWITCH: [2, 6],
     # The ROS button reports as button 1 (c4.dmx.bp 00).
