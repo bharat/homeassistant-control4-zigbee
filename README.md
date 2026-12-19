@@ -242,20 +242,34 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
 
 ## Prerequisites
 
-- Home Assistant with [Zigbee2MQTT](https://www.zigbee2mqtt.io/) installed,
-  running a stack that speaks the Control4 protocol. Use the
+- **Zigbee2MQTT running in Docker**, using the
   [zigbee2mqtt-control4](https://github.com/bharat/zigbee2mqtt-control4)
-  Docker image (a drop-in replacement for `koenkk/zigbee2mqtt`, built from
-  zigbee-herdsman / zigbee-herdsman-converters forks that add native C4
-  support):
+  image. It is a drop-in replacement for `koenkk/zigbee2mqtt`, built from
+  zigbee-herdsman / zigbee-herdsman-converters forks that add the Control4
+  protocol. Your other Zigbee devices keep working as before:
 
   ```bash
   docker pull ghcr.io/bharat/zigbee2mqtt-control4:latest
   ```
 
-- A supported Zigbee coordinator (SONOFF ZBDongle-E, SLZB-06, or any
-  EFR32/CC2652-based stick)
+- **A Silicon Labs coordinator** (EmberZNet firmware), such as the SONOFF
+  ZBDongle-E, SLZB-06 or Home Assistant SkyConnect / ZBT-1. Every tested
+  setup uses one. Texas Instruments (CC2652) and ConBee sticks are untested.
 - Physical access to each Control4 device for the factory reset sequence
+
+> [!IMPORTANT]
+> **Home Assistant OS: the Zigbee2MQTT app is not supported.** The app
+> runs its own Zigbee2MQTT image, and it has no setting to swap
+> in a different one. If you run Home Assistant OS, run Zigbee2MQTT with
+> this image in Docker on another machine and point it at the same MQTT
+> broker. The integration itself installs on Home Assistant OS as usual.
+
+| Setup | Status |
+|---|---|
+| Zigbee2MQTT in Docker, Silicon Labs coordinator | Supported |
+| Zigbee2MQTT in Docker, TI or ConBee coordinator | Untested |
+| Zigbee2MQTT app in Home Assistant OS | Not supported |
+| ZHA | Not supported |
 
 ## Installation
 
