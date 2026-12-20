@@ -493,6 +493,111 @@ async def test_z2m_device_light_found_through_the_registries(
     assert mgr._find_light_entity(IEEE_DIMMER) == "light.renamed_in_ha"
 
 
+def _manager_with_dimmer(hass: HomeAssistant, entry: Any) -> Control4Manager:
+    with patch("custom_components.control4_dimmers.store.Store"):
+        store = Control4Store(hass, "entry1")
+    mgr = Control4Manager(hass, entry, store)
+    mgr._devices[IEEE_DIMMER] = DeviceState(
+        ieee_address=IEEE_DIMMER, friendly_name="Kitchen", device_type="dimmer"
+    )
+    return mgr
+
+
+async def test_z2m_device_lookup_with_several_matches(hass: HomeAssistant) -> None:
+    """
+    The same identifier can exist under more than one config entry.
+
+    Only devices of an mqtt config entry count, and among those the lowest
+    device id wins, so the answer does not depend on registration order.
+    """
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    identifier = ("mqtt", f"zigbee2mqtt_{IEEE_DIMMER}")
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+
+    other_entry = MockConfigEntry(domain="other")
+    other_entry.add_to_hass(hass)
+    other_device = dev_reg.async_get_or_create(
+        config_entry_id=other_entry.entry_id, identifiers={identifier}
+    )
+    ent_reg.async_get_or_create(
+        "light", "mqtt", "decoy", device_id=other_device.id, suggested_object_id="decoy"
+    )
+
+    mqtt_devices = []
+    for index in range(2):
+        mqtt_entry = MockConfigEntry(domain="mqtt")
+        mqtt_entry.add_to_hass(hass)
+        device = dev_reg.async_get_or_create(
+            config_entry_id=mqtt_entry.entry_id, identifiers={identifier}
+        )
+        ent_reg.async_get_or_create(
+            "light",
+            "mqtt",
+            f"{IEEE_DIMMER}_light_{index}",
+            device_id=device.id,
+            suggested_object_id=f"kitchen_{index}",
+        )
+        mqtt_devices.append(device)
+    assert len({other_device.id, *(d.id for d in mqtt_devices)}) == 3
+
+    mgr = _manager_with_dimmer(hass, MagicMock(data={}, options={}))
+    found = mgr._z2m_mqtt_devices(IEEE_DIMMER)
+    assert [d.id for d in found] == sorted(d.id for d in mqtt_devices)
+    winner = mqtt_devices.index(found[0])
+    assert mgr._find_light_entity(IEEE_DIMMER) == f"light.kitchen_{winner}"
+
+
+async def test_z2m_device_of_another_integration_is_not_used(
+    hass: HomeAssistant,
+) -> None:
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+    other_entry = MockConfigEntry(domain="other")
+    other_entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=other_entry.entry_id,
+        identifiers={("mqtt", f"zigbee2mqtt_{IEEE_DIMMER}")},
+    )
+    er.async_get(hass).async_get_or_create(
+        "light", "mqtt", "decoy", device_id=device.id, suggested_object_id="decoy"
+    )
+    mgr = _manager_with_dimmer(hass, MagicMock(data={}, options={}))
+    assert mgr._z2m_mqtt_devices(IEEE_DIMMER) == []
+    assert mgr._find_light_entity(IEEE_DIMMER) is None
+
+
+async def test_rename_updates_only_this_entrys_device(hass: HomeAssistant) -> None:
+    """A rename looks the device up under this integration's config entry."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+
+    dev_reg = dr.async_get(hass)
+    own_entry = MockConfigEntry(domain=DOMAIN)
+    own_entry.add_to_hass(hass)
+    second_entry = MockConfigEntry(domain=DOMAIN)
+    second_entry.add_to_hass(hass)
+    own = dev_reg.async_get_or_create(
+        config_entry_id=own_entry.entry_id,
+        identifiers={(DOMAIN, IEEE_DIMMER)},
+        name="Kitchen",
+    )
+    other = dev_reg.async_get_or_create(
+        config_entry_id=second_entry.entry_id,
+        identifiers={(DOMAIN, IEEE_DIMMER)},
+        name="Kitchen",
+    )
+    assert own.id != other.id
+
+    mgr = _manager_with_dimmer(hass, own_entry)
+    mgr._update_device_registry_name(IEEE_DIMMER, "Pantry")
+    assert dev_reg.async_get(own.id).name == "Pantry"
+    assert dev_reg.async_get(other.id).name == "Kitchen"
+
+    mgr._update_device_registry_name("0x0000000000000000", "Nobody")
+
+
 # ── MQTT base topic ──────────────────────────────────────────────────
 
 

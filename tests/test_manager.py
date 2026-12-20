@@ -561,7 +561,7 @@ class TestManagerBridgeDevices:
             "custom_components.control4_dimmers.manager.dr.async_get"
         ) as mock_dr:
             mock_registry = MagicMock()
-            mock_registry.async_get_device.return_value = None
+            mock_registry.async_get_device_by_identifier.return_value = None
             mock_dr.return_value = mock_registry
             await manager._handle_bridge_devices(msg2)
         assert manager.devices[IEEE_DIMMER].friendly_name == "Kitchen Updated"

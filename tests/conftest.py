@@ -83,8 +83,12 @@ class FakeEntityRegistry:
 class FakeDeviceRegistry:
     """A device registry with no devices in it."""
 
-    def async_get_device(self, **_kwargs: Any) -> None:
+    def async_get_device_by_identifier(self, *_args: Any, **_kwargs: Any) -> None:
         """No device matches."""
+
+    def async_get_devices(self, **_kwargs: Any) -> list[Any]:
+        """No device matches."""
+        return []
 
     def async_get(self, _device_id: str) -> None:
         """No device matches."""

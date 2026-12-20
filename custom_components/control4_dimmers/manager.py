@@ -2095,10 +2095,7 @@ class Control4Manager:
         if device is None:
             return None
         ent_reg = er.async_get(self._hass)
-        z2m_device = dr.async_get(self._hass).async_get_device(
-            identifiers={("mqtt", f"zigbee2mqtt_{ieee}")}
-        )
-        if z2m_device is not None:
+        for z2m_device in self._z2m_mqtt_devices(ieee):
             for entry in er.async_entries_for_device(ent_reg, z2m_device.id):
                 if entry.domain == "light" and entry.platform == "mqtt":
                     return entry.entity_id
@@ -2109,6 +2106,26 @@ class Control4Manager:
             if entry is not None and entry.platform == "mqtt":
                 return state.entity_id
         return None
+
+    def _z2m_mqtt_devices(self, ieee: str) -> list[dr.DeviceEntry]:
+        """
+        Return the MQTT integration's device(s) for a Zigbee2MQTT IEEE.
+
+        An identifier is only unique within a config entry, so the lookup
+        can match devices of several entries. Only the ones owned by an
+        mqtt config entry count. There is normally exactly one; if there
+        are several (more than one mqtt entry), they are ordered by device
+        id so the choice is the same on every call and every restart.
+        """
+        matches = dr.async_get(self._hass).async_get_devices(
+            identifiers={("mqtt", f"zigbee2mqtt_{ieee}")}
+        )
+        owned_by_mqtt = []
+        for device in matches:
+            entry = self._hass.config_entries.async_get_entry(device.config_entry_id)
+            if entry is not None and entry.domain == "mqtt":
+                owned_by_mqtt.append(device)
+        return sorted(owned_by_mqtt, key=lambda device: device.id)
 
     def load_entity_id(self, ieee: str) -> str | None:
         """
@@ -2528,7 +2545,9 @@ class Control4Manager:
     def _update_device_registry_name(self, ieee: str, new_name: str) -> None:
         """Update the HA device registry when a device is renamed in Z2M."""
         registry = dr.async_get(self._hass)
-        device_entry = registry.async_get_device(identifiers={(DOMAIN, ieee)})
+        device_entry = registry.async_get_device_by_identifier(
+            (DOMAIN, ieee), self._entry.entry_id
+        )
         if device_entry and device_entry.name != new_name:
             registry.async_update_device(device_entry.id, name=new_name)
 
