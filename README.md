@@ -204,11 +204,13 @@ Control4 doesn't make its own Zigbee shades. This interface is the only shade ha
 
 | Model | Status | Type | Zigbee role |
 | ------- | ------- | ------ | -------- |
-| [C4-SR260 (SR-260)](https://docs.control4.com/docs/product/system-remote-control-sr-260/data-sheet/english/latest) | **Unknown** | System Remote Control | End device |
+| [C4-SR260 (SR-260)](https://docs.control4.com/docs/product/system-remote-control-sr-260/data-sheet/english/latest) | **Confirmed** (tested by @vemboy200, keys only; see below) | System Remote Control | End device |
 | [C4-SR250B-Z-B (SR-250)](https://docs.control4.com/docs/product/system-remote-control-sr-250/setup-guide/english/latest) | **Unknown** | System Remote Control (4 AA batteries; setup guide, no data sheet) | End device (expected) |
 | [C4-SR150B-Z-B (SR-150)](https://docs.control4.com/docs/product/system-remote-control-sr-150/setup-guide/english/latest) | **Unknown** | System Remote Control (4 AAA batteries; setup guide, no data sheet) | End device (expected) |
 
 </details>
+
+The SR260 uses Zigbee2MQTT's own definition for it, so it shows up in Zigbee2MQTT rather than in this integration. On the Control4 Zigbee2MQTT image it pairs as `C4-SR260`, and all its keys, holds and the wake event come through ([zigbee2mqtt-control4#15](https://github.com/bharat/zigbee2mqtt-control4/issues/15)). The screen (clock, room and source text, pop-ups) does not work on the current image yet; that support arrives with the image's next Zigbee2MQTT update. On a mixed network, keep a Control4 router near the remote: it reads the controller's identity from its parent router, and [captures by the control4-z2m project](https://github.com/home-controls/control4-z2m/wiki/SR260-remote) show other routers (a Hue bulb, a Third Reality plug) not answering, with the remote rejoining about every 11 minutes behind them. That part is untested here.
 
 ### Sensors and I/O
 
