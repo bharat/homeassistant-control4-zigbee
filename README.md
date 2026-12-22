@@ -163,10 +163,6 @@ The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620b
 
 </details>
 
-#### Vibrant bulbs
-
-Control4's Vibrant bulbs are standard Zigbee 3.0 bulbs that don't need this integration. Zigbee2MQTT supports the [C4-VB-FTW-A19](https://www.zigbee2mqtt.io/devices/VB-FTW-A19.html) (tunable white) and [C4-VB-RGBTW-A19](https://www.zigbee2mqtt.io/devices/VB-RGBTW-A19.html) (color) with its own definitions, added in [Koenkk/zigbee-herdsman-converters#13829](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13829). Nobody has reported trying one alongside this integration, which currently accepts any mains-powered Control4 router, so a bulb may also show up here as a wall device.
-
 ### Outlets
 
 <details><summary>Show table</summary>
@@ -245,6 +241,7 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
 | [Neeo](https://docs.control4.com/docs/product/neeo-remote/data-sheet/english/latest) | **Not supported** | Neeo Remote | Wi-Fi, no Zigbee radio |
 | [C4-L-KCB](https://help.snapone.com/lux-qs/Content/156_24_LuxLighting_SpecSheet_C4-L-KCB.pdf) | **Not supported** | Lux Wired Keypad | Wired (RS-485), no Zigbee radio |
 | [C4-MSW](https://www.control4.com/docs/product/mechanical-switch/data-sheet/english/latest), C4-MSW-C, [C4-L-MSW](https://help.snapone.com/lux-qs/Content/LuxMechanicalSwitchInstallagionGuide.pdf) | **Not supported** | Mechanical Switch, in original, Contemporary and Lux styles (sold only in packs: 10 for the original and Contemporary, 5 for Lux) | Plain on/off switch styled to match the other devices, no radio. For control, swap in the Wireless Switch of the same style |
+| [C4-VB-FTW-A19](https://www.zigbee2mqtt.io/devices/VB-FTW-A19.html), [C4-VB-RGBTW-A19](https://www.zigbee2mqtt.io/devices/VB-RGBTW-A19.html) and other Vibrant bulbs | **Not supported** | Control4 Vibrant smart bulbs | Standard Zigbee 3.0, not the Control4 protocol. Pair them with Zigbee2MQTT directly, which supports the two A19 models. The integration doesn't filter them out yet, so one may still show up as a wall device (not tested with a real bulb) |
 | Somfy, QMotion, Yale, Kwikset and other "works with Control4" devices | **Not supported** | Third-party shades and locks | Standard Zigbee 3.0 or Zigbee Home Automation, not the Control4 protocol. Pair them with Zigbee2MQTT directly |
 
 </details>
