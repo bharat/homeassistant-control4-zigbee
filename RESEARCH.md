@@ -647,6 +647,23 @@ Open questions:
 - What mode values from `04` up do.
 - Whether an auxiliary switch's sensor can be read through its main. It wasn't found in params `00` to `04`, and a test of mode `01` with an auxiliary was inconclusive.
 
+### c4.dmx.warn: Meaning Unknown
+
+Devices send `c4.dmx.warn 00 0000` on their own when they come back from a restart (see [Power cut survival](#power-cut-survival)). The command can also be queried. These replies are from read-only queries on firmware 5.1.1:
+
+| Query | Reply | Meaning |
+|-------|-------|---------|
+| `c4.dmx.warn` | `e00` | The command exists but needs an index. |
+| `c4.dmx.warn 00` | `0000` on all 56 dimmers surveyed (51 C4-APD120, 5 C4-KD120) | Unknown |
+| `c4.dmx.warn 01` | `b11f` on one C4-APD120 (the same when read again about a minute later), `ac6b` on another | Unknown |
+| `c4.dmx.warn 02` to `08` | `3deb`, `0013`, `0000`, `0303`, `0103`, `0003`, `0301` (one C4-APD120) | Unknown |
+
+The name suggests that index `00` holds warnings and that `0000` means there are none, but no other value has been seen, so that is a guess. No index up to `08` was rejected with `v01`, so it isn't known where the list ends or whether the higher ones are real parameters. The C4-SW120277, C4-KC120277, C4-V-ROSW120 and legacy `c4.dm.` devices haven't been queried.
+
+**Don't write to `c4.dmx.warn`.** Nobody has tested what a write does, and these values could be protection settings.
+
+If a dimmer ever trips or overheats, its reply to `c4.dmx.warn 00` before it is power cycled would help work out what the value means. Don't cause a fault to find out.
+
 ## Power cut survival
 
 Tested by @vemboy200 on one installation (66 devices on an Ember coordinator). A storm was forecast for 2026-12-01 and made a power cut likely, so a snapshot of every device was taken the day before. The storm did cut the power to the whole house for 35 minutes, and the same reads were taken again after power returned: about 2,000 read-only `c4_query` reads across 66 devices (51 C4-APD120, 9 C4-SW120277, 5 C4-KD120, 1 C4-V-ROSW120). Each reply was checked against the command it answered, and devices that missed reads while the mesh was still settling were read again.
