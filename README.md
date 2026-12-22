@@ -113,6 +113,7 @@ Auxiliary keypads have no radio. They wire to a dimmer, switch or fan controller
 | ------- | ------- | ------ | -------- |
 | [C4-FPD120](https://docs.control4.com/docs/product/wireless-forward-phase-dimmer/data-sheet/english/latest) | **Community confirmed** | Forward Phase Dimmer | Router (expected) |
 | [C4-V-FPD120](https://docs.control4.com/docs/product/essential-forward-phase-dimmer-120v-white/data-sheet/english/latest) | **Unknown** | Essential Forward Phase Dimmer | Router (expected) |
+| [C4-V-SW120277](https://docs.control4.com/docs/product/essential-switch-120v277v-white/data-sheet/english/latest) | **Unknown** | Essential Switch (on/off) | Router (expected) |
 | [C4-TV120277/240](https://docs.control4.com/docs/product/wireless-0-10v-dimmer/data-sheet/english/latest) | **Unknown** | 0-10V Dimmer | Router (expected) |
 | [C4-TV120277/240-C](https://docs.control4.com/docs/product/wireless-0-10v-dimmer-contemporary/data-sheet/english/latest) | **Unknown** | 0-10V Dimmer, Contemporary | Router (expected) |
 | [C4-4SF120](https://docs.control4.com/docs/product/wireless-fan-speed-controller/data-sheet/english/latest) | **Unknown** | Fan Speed Controller | Router (expected) |
@@ -121,6 +122,8 @@ Auxiliary keypads have no radio. They wire to a dimmer, switch or fan controller
 </details>
 
 The C4-FPD120 behaves like the C4-APD120 (top and bottom buttons, paddle up and down, one dimmable load) and is recognised by its reported model ([bharat/zigbee-herdsman-converters#11](https://github.com/bharat/zigbee-herdsman-converters/pull/11)).
+
+For the Essential models (`C4-V-`, including the outlets below), Control4's own drivers look for a Zigbee model of `c4:control4_light:` followed by the model number, such as [`c4:control4_light:C4-V-FPD120`](https://drivers.control4.com/api/v1/public/drivers/by-filename/C4-V-FPD120.c4z?osVersion=999999.0.0). The C4-V-ROSW120 outlet does report itself that way; the others are expected to.
 
 #### Legacy lighting
 
@@ -141,7 +144,7 @@ The C4-DIM1-Z ([community report](https://github.com/bharat/zigbee-herdsman-conv
 
 #### Lux
 
-The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620ba03720384bebb3/682e3e6a69d43b24d7c77270_Control4%20Lux%20Spec%20Guide.pdf)) is listed as Zigbee 3.0 rather than the Zigbee Pro of the models above. Whether it uses the same Control4 text protocol is unknown, so it may need separate work. Each Lux model covers 120-240V on its own, so there are no separate voltage variants (and no 277V versions). For the fan controller (C4-L-4SF120), the spec guide says 120V but its own spec sheet says 120-240V. The Motion Dimmer and No Neutral Dimmer Switch have no spec sheet yet.
+The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620ba03720384bebb3/682e3e6a69d43b24d7c77270_Control4%20Lux%20Spec%20Guide.pdf)) is listed as Zigbee 3.0 rather than the Zigbee Pro of the models above. Whether it uses the same Control4 text protocol is unconfirmed, so it may need separate work: Control4's driver for the C4-L-UDIM marks it as a Zigbee 3.0 device, and the readable text in that driver's firmware file (6.9.151) contains no `c4.dmx` commands, which suggests it doesn't. Control4's drivers look for a Zigbee model of `c4:control4_light:` followed by the model number, such as [`c4:control4_light:C4-L-UDIM`](https://drivers.control4.com/api/v1/public/drivers/by-filename/control4_lux_universal_dimmer.c4z?osVersion=999999.0.0). Each Lux model covers 120-240V on its own, so there are no separate voltage variants (and no 277V versions). For the fan controller (C4-L-4SF120), the spec guide says 120V but its own spec sheet says 120-240V. The Motion Dimmer and No Neutral Dimmer Switch have no spec sheet yet.
 
 <details><summary>Show table</summary>
 
@@ -159,6 +162,10 @@ The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620b
 | [C4-L-4SF120](https://help.snapone.com/lux-qs/Content/156_24_LuxLighting_SpecSheet_C4-L-4SF120.pdf) | **Unknown** | Lux Variable Speed Controller (fan) | Router (expected) |
 
 </details>
+
+#### Vibrant bulbs
+
+Control4's Vibrant bulbs are standard Zigbee 3.0 bulbs that don't need this integration. Zigbee2MQTT supports the [C4-VB-FTW-A19](https://www.zigbee2mqtt.io/devices/VB-FTW-A19.html) (tunable white) and [C4-VB-RGBTW-A19](https://www.zigbee2mqtt.io/devices/VB-RGBTW-A19.html) (color) with its own definitions, added in [Koenkk/zigbee-herdsman-converters#13829](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13829). Nobody has reported trying one alongside this integration, which currently accepts any mains-powered Control4 router, so a bulb may also show up here as a wall device.
 
 ### Outlets
 
