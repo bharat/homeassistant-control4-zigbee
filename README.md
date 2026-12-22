@@ -258,6 +258,7 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
   ZBDongle-E, SLZB-06 or Home Assistant SkyConnect / ZBT-1. Every tested
   setup uses one. Texas Instruments (CC2652) and ConBee sticks are untested.
 - Physical access to each Control4 device for the factory reset sequence
+- **Large homes: keep the size of the mesh in mind.** For its own controllers, Control4 recommends [fewer than 70 devices per mesh](https://docs.control4.com/docs/product/zigbee/infographic/english/latest/zigbee-infographic-rev-a.pdf), counting every Zigbee device on it and not only Control4 ones. That isn't a measured limit for Zigbee2MQTT or for any particular coordinator. One tested setup has about 70 devices, 66 of them Control4, on a single coordinator (EFR32MG24, EmberZNet 7.4.5). Zigbee2MQTT uses one coordinator per network, so splitting a bigger home into two meshes means running a second Zigbee2MQTT instance with its own coordinator.
 
 > [!IMPORTANT]
 > **Home Assistant OS: the Zigbee2MQTT app is not supported.** The app
