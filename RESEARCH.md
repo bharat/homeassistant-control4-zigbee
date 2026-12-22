@@ -649,7 +649,7 @@ Open questions:
 
 ### c4.dmx.warn: Meaning Unknown
 
-Devices send `c4.dmx.warn 00 0000` on their own when they come back from a restart (see [Power cut survival](#power-cut-survival)). The command can also be queried. These replies are from read-only queries on firmware 5.1.1:
+Devices send `c4.dmx.warn 00 0000` on their own when they come back from a restart. That was seen after pairing, after a [power cut](#power-cut-survival), and in the mass restarts of [bharat/zigbee2mqtt-control4#3](https://github.com/bharat/zigbee2mqtt-control4/issues/3), where most of a house's Control4 devices restarted without losing power while another bulb ran a colorloop. The value was `0000` each time, so a restart doesn't set it to anything else. The command can also be queried. These replies are from read-only queries on firmware 5.1.1:
 
 | Query | Reply | Meaning |
 |-------|-------|---------|
