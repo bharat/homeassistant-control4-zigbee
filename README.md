@@ -123,7 +123,7 @@ Auxiliary keypads have no radio. They wire to a dimmer, switch or fan controller
 
 The C4-FPD120 behaves like the C4-APD120 (top and bottom buttons, paddle up and down, one dimmable load) and is recognised by its reported model ([bharat/zigbee-herdsman-converters#11](https://github.com/bharat/zigbee-herdsman-converters/pull/11)).
 
-For the Essential models (`C4-V-`, including the outlets below), Control4's own drivers look for a Zigbee model of `c4:control4_light:` followed by the model number, such as [`c4:control4_light:C4-V-FPD120`](https://drivers.control4.com/api/v1/public/drivers/by-filename/C4-V-FPD120.c4z?osVersion=999999.0.0). The C4-V-ROSW120 outlet does report itself that way; the others are expected to.
+For the Essential models (`C4-V-`, including the outlets below), Control4's own drivers list the device as `c4:control4_light:` followed by the model number, such as [`c4:control4_light:C4-V-FPD120`](https://drivers.control4.com/api/v1/public/drivers/by-filename/C4-V-FPD120.c4z?osVersion=999999.0.0). The C4-V-ROSW120 outlet reports exactly that as its Zigbee model; the others are expected to do the same.
 
 #### Legacy lighting
 
@@ -144,7 +144,7 @@ The C4-DIM1-Z ([community report](https://github.com/bharat/zigbee-herdsman-conv
 
 #### Lux
 
-The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620ba03720384bebb3/682e3e6a69d43b24d7c77270_Control4%20Lux%20Spec%20Guide.pdf)) is listed as Zigbee 3.0 rather than the Zigbee Pro of the models above. Whether it uses the same Control4 text protocol is unconfirmed, so it may need separate work: Control4's driver for the C4-L-UDIM marks it as a Zigbee 3.0 device, and the readable text in that driver's firmware file (6.9.151) contains no `c4.dmx` commands, which suggests it doesn't. Control4's drivers look for a Zigbee model of `c4:control4_light:` followed by the model number, such as [`c4:control4_light:C4-L-UDIM`](https://drivers.control4.com/api/v1/public/drivers/by-filename/control4_lux_universal_dimmer.c4z?osVersion=999999.0.0). Each Lux model covers 120-240V on its own, so there are no separate voltage variants (and no 277V versions). For the fan controller (C4-L-4SF120), the spec guide says 120V but its own spec sheet says 120-240V. The Motion Dimmer and No Neutral Dimmer Switch have no spec sheet yet.
+The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620ba03720384bebb3/682e3e6a69d43b24d7c77270_Control4%20Lux%20Spec%20Guide.pdf)) is listed as Zigbee 3.0 rather than the Zigbee Pro of the models above. Whether it uses the same Control4 text protocol is unknown, so it may need separate work. One hint that it might not: Control4's public drivers for the [C4-L-UDIM](https://drivers.control4.com/api/v1/public/drivers/by-filename/control4_lux_universal_dimmer.c4z?osVersion=999999.0.0) and the [Vibrant bulbs](https://drivers.control4.com/api/v1/public/drivers/by-filename/control4_smart_bulb.c4z?osVersion=999999.0.0) contain firmware with the same version and build (6.9.151.d6251590e), and the Vibrant bulbs use standard Zigbee 3.0 with a few quirks, such as a 0-100 brightness scale. The C4-L-UDIM and C4-L-KC drivers match any Zigbee model that ends in the model number. Each Lux model covers 120-240V on its own, so there are no separate voltage variants (and no 277V versions). For the fan controller (C4-L-4SF120), the spec guide says 120V but its own spec sheet says 120-240V. The Motion Dimmer and No Neutral Dimmer Switch have no spec sheet yet.
 
 <details><summary>Show table</summary>
 
