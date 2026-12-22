@@ -113,6 +113,7 @@ Auxiliary keypads have no radio. They wire to a dimmer, switch or fan controller
 | ------- | ------- | ------ | -------- |
 | [C4-FPD120](https://docs.control4.com/docs/product/wireless-forward-phase-dimmer/data-sheet/english/latest) | **Community confirmed** | Forward Phase Dimmer | Router (expected) |
 | [C4-V-FPD120](https://docs.control4.com/docs/product/essential-forward-phase-dimmer-120v-white/data-sheet/english/latest) | **Unknown** | Essential Forward Phase Dimmer | Router (expected) |
+| [C4-V-SW120277](https://docs.control4.com/docs/product/essential-switch-120v277v-white/data-sheet/english/latest) | **Unknown** | Essential Switch (on/off) | Router (expected) |
 | [C4-TV120277/240](https://docs.control4.com/docs/product/wireless-0-10v-dimmer/data-sheet/english/latest) | **Unknown** | 0-10V Dimmer | Router (expected) |
 | [C4-TV120277/240-C](https://docs.control4.com/docs/product/wireless-0-10v-dimmer-contemporary/data-sheet/english/latest) | **Unknown** | 0-10V Dimmer, Contemporary | Router (expected) |
 | [C4-4SF120](https://docs.control4.com/docs/product/wireless-fan-speed-controller/data-sheet/english/latest) | **Unknown** | Fan Speed Controller | Router (expected) |
@@ -121,6 +122,8 @@ Auxiliary keypads have no radio. They wire to a dimmer, switch or fan controller
 </details>
 
 The C4-FPD120 behaves like the C4-APD120 (top and bottom buttons, paddle up and down, one dimmable load) and is recognised by its reported model ([bharat/zigbee-herdsman-converters#11](https://github.com/bharat/zigbee-herdsman-converters/pull/11)).
+
+For the Essential models (`C4-V-`, including the outlets below), Control4's own drivers list the device as `c4:control4_light:` followed by the model number, such as [`c4:control4_light:C4-V-FPD120`](https://drivers.control4.com/api/v1/public/drivers/by-filename/C4-V-FPD120.c4z?osVersion=999999.0.0). The C4-V-ROSW120 outlet reports exactly that as its Zigbee model; the others are expected to do the same.
 
 #### Legacy lighting
 
@@ -141,7 +144,7 @@ The C4-DIM1-Z ([community report](https://github.com/bharat/zigbee-herdsman-conv
 
 #### Lux
 
-The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620ba03720384bebb3/682e3e6a69d43b24d7c77270_Control4%20Lux%20Spec%20Guide.pdf)) is listed as Zigbee 3.0 rather than the Zigbee Pro of the models above. Whether it uses the same Control4 text protocol is unknown, so it may need separate work. Each Lux model covers 120-240V on its own, so there are no separate voltage variants (and no 277V versions). For the fan controller (C4-L-4SF120), the spec guide says 120V but its own spec sheet says 120-240V. The Motion Dimmer and No Neutral Dimmer Switch have no spec sheet yet.
+The current Lux line ([spec guide](https://cdn.prod.website-files.com/629926620ba03720384bebb3/682e3e6a69d43b24d7c77270_Control4%20Lux%20Spec%20Guide.pdf)) is listed as Zigbee 3.0 rather than the Zigbee Pro of the models above. Whether it uses the same Control4 text protocol is unknown, so it may need separate work. One hint that it might not: Control4's public drivers for the [C4-L-UDIM](https://drivers.control4.com/api/v1/public/drivers/by-filename/control4_lux_universal_dimmer.c4z?osVersion=999999.0.0) and the [Vibrant bulbs](https://drivers.control4.com/api/v1/public/drivers/by-filename/control4_smart_bulb.c4z?osVersion=999999.0.0) contain firmware with the same version and build (6.9.151.d6251590e), and the Vibrant bulbs use standard Zigbee 3.0 with a few quirks, such as a 0-100 brightness scale. The C4-L-UDIM and C4-L-KC drivers match any Zigbee model that ends in the model number. Each Lux model covers 120-240V on its own, so there are no separate voltage variants (and no 277V versions). For the fan controller (C4-L-4SF120), the spec guide says 120V but its own spec sheet says 120-240V. The Motion Dimmer and No Neutral Dimmer Switch have no spec sheet yet.
 
 <details><summary>Show table</summary>
 
@@ -238,6 +241,7 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
 | [Neeo](https://docs.control4.com/docs/product/neeo-remote/data-sheet/english/latest) | **Not supported** | Neeo Remote | Wi-Fi, no Zigbee radio |
 | [C4-L-KCB](https://help.snapone.com/lux-qs/Content/156_24_LuxLighting_SpecSheet_C4-L-KCB.pdf) | **Not supported** | Lux Wired Keypad | Wired (RS-485), no Zigbee radio |
 | [C4-MSW](https://www.control4.com/docs/product/mechanical-switch/data-sheet/english/latest), C4-MSW-C, [C4-L-MSW](https://help.snapone.com/lux-qs/Content/LuxMechanicalSwitchInstallagionGuide.pdf) | **Not supported** | Mechanical Switch, in original, Contemporary and Lux styles (sold only in packs: 10 for the original and Contemporary, 5 for Lux) | Plain on/off switch styled to match the other devices, no radio. For control, swap in the Wireless Switch of the same style |
+| [C4-VB-FTW-A19](https://www.zigbee2mqtt.io/devices/VB-FTW-A19.html), [C4-VB-RGBTW-A19](https://www.zigbee2mqtt.io/devices/VB-RGBTW-A19.html) and other Vibrant bulbs | **Not supported** | Control4 Vibrant smart bulbs | Standard Zigbee 3.0, not the Control4 protocol. Pair them with Zigbee2MQTT directly, which supports the two A19 models. The integration doesn't filter them out yet, so one may still show up as a wall device (not tested with a real bulb) |
 | Somfy, QMotion, Yale, Kwikset and other "works with Control4" devices | **Not supported** | Third-party shades and locks | Standard Zigbee 3.0 or Zigbee Home Automation, not the Control4 protocol. Pair them with Zigbee2MQTT directly |
 
 </details>
