@@ -348,15 +348,19 @@ from the C4 Director — no manual reconfiguration needed.
 > device (a mains smart plug works well). Scoping permit-join to a
 > nearby router is the single biggest success factor.
 >
-> **Tested by @vemboy200 (C4-APD120):** Control4 devices that have already
-> been migrated route traffic for the rest of the mesh, but new C4
-> devices did not join *through* them; each new device had to join via
-> the coordinator or a portable router placed nearby.
+> **Don't scope permit-join to a Control4 device.** Control4 devices that
+> have already been migrated route traffic for the rest of the mesh, but
+> new devices can't join *through* them: the Control4 router accepts the
+> new device, but the coordinator never finishes the join, so the device
+> gives up and starts over (recorded with a Zigbee sniffer by @vemboy200,
+> [zigbee2mqtt-control4#20](https://github.com/bharat/zigbee2mqtt-control4/issues/20)).
+> Scope permit-join to the coordinator with the device close by, or to a
+> non-Control4 router (a mains smart plug) placed nearby.
 
 ### Step 1: Open permit-join in Zigbee2MQTT
 
-In the Z2M web UI, enable **Permit Join scoped to a strong Zigbee
-router physically near the device** (a mains smart plug next to the
+In the Z2M web UI, enable **Permit Join scoped to the coordinator, or to
+a strong non-Control4 Zigbee router physically near the device** (a mains smart plug next to the
 dimmer works well: use the Permit Join dropdown to pick it). Do NOT
 use unscoped permit-join or a distant router; in practice both fail:
 the device attempts to associate, flashes its orange/yellow retry
