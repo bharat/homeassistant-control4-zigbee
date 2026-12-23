@@ -250,9 +250,9 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
 
 - **Zigbee2MQTT running in Docker**, using the
   [zigbee2mqtt-control4](https://github.com/bharat/zigbee2mqtt-control4)
-  image. It is a drop-in replacement for `koenkk/zigbee2mqtt`, built from
-  zigbee-herdsman / zigbee-herdsman-converters forks that add the Control4
-  protocol. Your other Zigbee devices keep working as before:
+  image. It is a drop-in replacement for `koenkk/zigbee2mqtt`: stock
+  Zigbee2MQTT plus a zigbee-herdsman-converters fork that adds the Control4
+  device definition. Your other Zigbee devices keep working as before:
 
   ```bash
   docker pull ghcr.io/bharat/zigbee2mqtt-control4:latest
@@ -389,7 +389,7 @@ The LEDs flash to confirm, then blink orange/yellow while searching.
 
 1. The device should appear in Z2M within 30 seconds of the reset taps.
 2. **The interview completes successfully.** C4 devices fail standard
-   genBasic reads, but the herdsman fork identifies them from the node
+   genBasic reads, but zigbee-herdsman identifies them from the node
    descriptor and finishes the interview: the device gets model
    **C4-Zigbee**, manufacturer **Control4**, and mains power set
    automatically.
@@ -1006,11 +1006,11 @@ The stack has two halves:
 
 1. **The Zigbee side** (the
    [zigbee2mqtt-control4](https://github.com/bharat/zigbee2mqtt-control4)
-   image): a zigbee-herdsman fork whitelists profile `0xC25C`, adds a
-   raw-APS send path for the ASCII protocol, and completes the interview
-   for C4 hardware; a zigbee-herdsman-converters fork carries the in-tree
-   `control4.ts` device definition (lights, actions, LED control, device
-   detection with self-heal).
+   image): stock zigbee-herdsman already accepts profile `0xC25C` and
+   completes the interview for C4 hardware; a zigbee-herdsman-converters
+   fork carries the in-tree `control4.ts` device definition (lights,
+   actions, LED control, device detection with self-heal), which sends the
+   ASCII protocol through the standard `zclCommand` path.
 2. **HA Custom Component** (this repo) -- Lovelace card with a visual
    chassis editor, event entities for button automations, and light
    entities for dimmers. Talks to the Zigbee side purely over MQTT.
@@ -1125,8 +1125,9 @@ See [PLAN.md](PLAN.md) for the full project arc.
 - [x] Keypad configuration frontend (visual 6-slot chassis editor)
 - [x] Zigbee side moved to in-tree native support (fork image; see
       [zigbee2mqtt-control4](https://github.com/bharat/zigbee2mqtt-control4))
-- [ ] Upstream the Zigbee-side changes (herdsman whitelist + interview
-      quirk, converters device definition)
+- [x] Upstream the herdsman changes (profile whitelist and interview
+      quirk, in zigbee-herdsman since 10.10.0)
+- [ ] Upstream the converters device definition
 - [ ] Complete device support (telemetry sensors, dimming tables)
 
 ## Credits
