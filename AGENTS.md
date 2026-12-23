@@ -8,7 +8,7 @@ A Home Assistant custom integration for **Control4 Zigbee dimmers / keypads** (C
 
 The stack has two halves:
 
-1. **The Zigbee side** (separate repos): the [zigbee2mqtt-control4](https://github.com/bharat/zigbee2mqtt-control4) Docker image, built from a `zigbee-herdsman` fork (profile whitelist, `Endpoint.sendRaw`, C4 interview quirk) and a `zigbee-herdsman-converters` fork (`src/devices/control4.ts`, the in-tree device definition with runtime type detection and self-heal). C4 devices are natively supported there; there is no external converter and no herdsman patch anymore.
+1. **The Zigbee side** (separate repos): the [zigbee2mqtt-control4](https://github.com/bharat/zigbee2mqtt-control4) Docker image, built on stock `zigbee-herdsman` (which has had the 0xC25C profile whitelist and the C4 interview quirk since 10.10.0) plus a `zigbee-herdsman-converters` fork (`src/devices/control4.ts`, the in-tree device definition with runtime type detection and self-heal). The definition sends Control4 text through `endpoint.zclCommand`, treating the first three ASCII bytes as the ZCL header. C4 devices are natively supported there; there is no external converter and no herdsman fork anymore.
 2. **This repo** -- the HA custom component (`custom_components/control4_dimmers/`): discovers devices from `zigbee2mqtt/bridge/devices`, creates sensor / event / light entities, and ships a custom Lovelace card (`control4-dimmer-card`) for the visual 6-slot configuration UI.
 
 The two halves communicate ONLY over MQTT, via a frozen contract (see below). Nothing in this repo knows what hex bytes a C4 command uses beyond composing `c4.dmx.*` command strings for the `/set` topic.
