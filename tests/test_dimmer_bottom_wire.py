@@ -291,7 +291,7 @@ class TestOtherTypesUnchanged:
         assert fake.reads == [1, 2, 3, 4, 5, 6]
 
     @pytest.mark.asyncio
-    async def test_switch_audit_reads_each_slot_once(
+    async def test_switch_audit_reads_led_and_behavior_wires(
         self, mock_hass: MagicMock
     ) -> None:
         mgr = _build(mock_hass, [IEEE_A], slot_count=1)
@@ -300,7 +300,7 @@ class TestOtherTypesUnchanged:
         fake = _WireDevice(mgr, IEEE_A, {}, {})
         with patch.object(mgr, "async_send_mqtt", new=fake.send):
             await mgr.async_audit_device(IEEE_A, mode=AUDIT_MODE_REPORT)
-        assert fake.reads == [2, 6]
+        assert fake.reads == [2, 5, 6]
 
 
 class TestDimmerAudit:

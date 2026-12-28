@@ -146,6 +146,7 @@ DEVICE_TYPE_SLOTS: Final[dict[str, list[int]]] = {
     DEVICE_TYPE_KEYPAD: [1, 2, 3, 4, 5, 6],
     # Issue #189: the SW120277 rocker reports its top
     # half on wire 01 (button 2) and its bottom half on wire 05 (button 6).
+    # The bottom LED is on wire 04, see LED_WIRES.
     DEVICE_TYPE_SWITCH: [2, 6],
     # The ROS button reports as button 1 (c4.dmx.bp 00).
     DEVICE_TYPE_OUTLET: [1],
@@ -165,6 +166,20 @@ BEHAVIOR_WIRES: Final[dict[str, dict[int, int]]] = {
 def behavior_wire(device_type: str | None, slot_id: int) -> int:
     """Return the wire whose c4.dmx.btn behaviour governs a slot's presses."""
     return BEHAVIOR_WIRES.get(device_type or "", {}).get(slot_id, slot_id - 1)
+
+
+# Wire of a slot's LED (c4.dmx.led), where it is not the slot's own wire. The
+# SW120277 reports its bottom presses on wire 05, which is its slot 6, but the
+# bottom LED is wire 04 like on the dimmer (issue #277). Stored slot ids and
+# entity ids stay on slot 6.
+LED_WIRES: Final[dict[str, dict[int, int]]] = {
+    DEVICE_TYPE_SWITCH: {6: 0x04},
+}
+
+
+def led_wire(device_type: str | None, slot_id: int) -> int:
+    """Return the wire that drives a slot's LED."""
+    return LED_WIRES.get(device_type or "", {}).get(slot_id, slot_id - 1)
 
 
 BUTTON_EVENT_TYPES: Final[list[str]] = [

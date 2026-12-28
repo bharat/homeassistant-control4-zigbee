@@ -169,7 +169,7 @@ HA Device: "Bath Fan"
 ├── switch.bath_fan_load                  # on/off only, no brightness
 │
 ├── event.bath_fan_button_2               # Top (wire 01)
-├── event.bath_fan_button_6               # Bottom (wire 05)
+├── event.bath_fan_button_6               # Bottom (press wire 05, LED wire 04)
 ├── event.bath_fan_paddle_up / paddle_down
 ├── sensor.bath_fan_ambient_light
 └── sensor.bath_fan_power, _voltage, ... # load readings; no dimming numbers
@@ -292,14 +292,16 @@ data:
 | `01` | 2 | Top rocker (dimmers) / Second button |
 | `02` | 3 | Third button |
 | `03` | 4 | Fourth button |
-| `04` | 5 | Bottom rocker LED (dimmers) / Fifth button |
-| `05` | 6 | Bottom rocker press (dimmers) / Sixth button |
+| `04` | 5 | Bottom rocker LED (dimmers, switches) / Fifth button |
+| `05` | 6 | Bottom rocker press (dimmers, switches) / Sixth button |
 | `07` | `paddle_up` | Paddle up, usually a 3-way auxiliary switch (load-bearing devices only) |
 | `08` | `paddle_down` | Paddle down, usually a 3-way auxiliary switch (load-bearing devices only) |
 
 On the two-button types (`dimmer`, `switch`) the bottom rocker's press and LED can use different IDs: an APD120 or SW120277 sends the press as `button_6` while a dimmer's Bottom slot, and its LED, is 5. Since those devices only have a top and a bottom half, the integration maps buttons 1-3 to the Top slot and 4-6 to the Bottom slot (`_button_slot` in `manager.py`), so the Bottom event entity fires whichever wire the hardware uses.
 
 The firmware load behaviour (`c4.dmx.btn`) follows the press, not the LED. On an APD120 the bottom paddle acts on what wire `05` holds, so for a dimmer's Bottom slot the integration writes `c4.dmx.btn` to wire `04` (the slot's own wire) and to wire `05`, and verifies and audits the behaviour it reads from wire `05` (`BEHAVIOR_WIRES` / `behavior_wire` in `const.py`, issue #283). The slot id, stored config, `button_5_*` cache keys, entity ids and LED commands (`c4.dmx.led 04`) stay on slot 5. The converter's `c4_verify_slot N` always reads wire `N-1`, so the wire `05` read is a second `c4_verify_slot 6` whose `button_6_behavior` stands in for slot 5's.
+
+A switch (C4-SW120277) has the same split the other way around: its Bottom slot is 6, the press wire (`05`), while the bottom LED is on wire `04`. The integration sends that slot's LED commands to wire `04` (`LED_WIRES` / `led_wire` in `const.py`, issue #277) and reads its LED fields back with `c4_verify_slot 5`, so they are cached as `c4_led_5_*` and `button_5_led_mode`. The behaviour, slot id and entity id stay on slot 6.
 
 `07`/`08` are exposed as the Paddle Up / Paddle Down event entities. On 3-way installs they usually come from a non-Zigbee auxiliary switch wired to the device's traveler terminal, and on some models they come from the device's own paddle. This needs a converter that reports them as `paddle_up` / `paddle_down`; older converters report them as `button_8` / `button_9`, which no slot handles.
 

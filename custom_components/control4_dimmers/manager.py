@@ -52,6 +52,7 @@ from .const import (
     RELAY_MODELS,
     SLOT_COUNT,
     behavior_wire,
+    led_wire,
 )
 from .models import (
     DeviceConfig,
@@ -1312,24 +1313,52 @@ class Control4Manager:
             self._verifying.discard(key)
         return VERIFY_UNREAD
 
+    def led_wire(self, ieee: str, slot_id: int) -> int:
+        """Return the wire that drives a slot's LED on this device."""
+        state = self._devices.get(ieee)
+        return led_wire(self._effective_type(state) if state else None, slot_id)
+
+    def cached_slot(
+        self, ieee: str, slot_id: int
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        """
+        Return a slot's (led, button) fields from the mirror of Z2M's cache.
+
+        The converter numbers LED fields after the LED's wire, so they are
+        looked up there; the behaviour is kept under the slot's own number.
+        """
+        device = self._devices.get(ieee)
+        if device is None:
+            return {}, {}
+        led_slot = self.led_wire(ieee, slot_id) + 1
+        btn = dict(device.button_configs.get(slot_id, {}))
+        if led_slot != slot_id:
+            btn.pop("led_mode", None)
+            led_btn = device.button_configs.get(led_slot, {})
+            if "led_mode" in led_btn:
+                btn["led_mode"] = led_btn["led_mode"]
+        return dict(device.led_colors.get(led_slot, {})), btn
+
     async def _read_slot(
         self, state: DeviceState, slot_id: int
     ) -> tuple[dict[str, str], dict[str, str]] | None:
         """
         Read one slot back from the device: its LED fields and behaviour.
 
-        The converter's c4_verify_slot N reads everything from wire N - 1.
-        Where the slot's button behaviour is stored on another wire (a
-        dimmer's Bottom slot, see BEHAVIOR_WIRES), the behaviour that read
+        The converter's c4_verify_slot N reads everything from wire N - 1,
+        so the slot is read from its LED's wire (see LED_WIRES). Where the
+        button behaviour is stored on another wire (the Bottom slot of a
+        dimmer or a switch, see BEHAVIOR_WIRES), the behaviour that read
         returned belongs to the wrong wire, so it is replaced with the one
         read from the right wire, or dropped when that wire did not answer
         (unreadable, never "in sync"). Returns None if a read timed out.
         """
-        read = await self._read_converter_slot(state, slot_id)
+        led_id = self.led_wire(state.ieee_address, slot_id)
+        read = await self._read_converter_slot(state, led_id + 1)
         if read is None:
             return None
         wire = behavior_wire(self._effective_type(state), slot_id)
-        if wire == slot_id - 1:
+        if wire == led_id:
             return read
         behavior_read = await self._read_converter_slot(state, wire + 1)
         if behavior_read is None:
@@ -1735,11 +1764,9 @@ class Control4Manager:
         """
         ieee = state.ieee_address
         slot_id = slot.slot_id
-        device = self._devices.get(ieee)
-        if device is None:
+        if ieee not in self._devices:
             return
-        cached_led = dict(device.led_colors.get(slot_id, {}))
-        cached_btn = dict(device.button_configs.get(slot_id, {}))
+        cached_led, cached_btn = self.cached_slot(ieee, slot_id)
 
         # Hold the push lock across the read so a config push to this
         # device cannot interleave with it (issue #144 serialization). It
@@ -1871,13 +1898,13 @@ class Control4Manager:
         value read from another wire, see BEHAVIOR_WIRES), the cache is
         still stale and the caller falls back to the loud heal.
         """
-        device = self._devices.get(ieee)
-        if device is None:
+        if ieee not in self._devices:
             return False
+        cached_led, cached_btn = self.cached_slot(ieee, slot.slot_id)
         return not compare_three_way(
             slot,
-            device.led_colors.get(slot.slot_id, {}),
-            device.button_configs.get(slot.slot_id, {}),
+            cached_led,
+            cached_btn,
             {},
             {},
             tracked_color=self._tracked_led_color(slot),
@@ -1985,6 +2012,7 @@ class Control4Manager:
     async def _send_slot_commands(self, state: DeviceState, slot: SlotConfig) -> None:
         """Emit the firmware command sequence for a single slot."""
         wire_id = slot.slot_id - 1
+        led_id = self.led_wire(state.ieee_address, slot.slot_id)
         # Set firmware button behavior via c4.dmx.btn. The slot's own wire
         # is always written: the converter reads button_N_behavior back from
         # it, and a dimmer whose bottom half is on wire 04 needs it. Where
@@ -2011,16 +2039,16 @@ class Control4Manager:
             param_00 = wire_id
         await self.async_send_mqtt(
             state.ieee_address,
-            {"c4_cmd": f"c4.dmx.led {wire_id:02x} 00 {param_00:02x}"},
+            {"c4_cmd": f"c4.dmx.led {led_id:02x} 00 {param_00:02x}"},
         )
         await self.async_send_mqtt(
             state.ieee_address,
-            {"c4_cmd": f"c4.dmx.led {wire_id:02x} 01 {param_01:02x}"},
+            {"c4_cmd": f"c4.dmx.led {led_id:02x} 01 {param_01:02x}"},
         )
         if param_02 is not None:
             await self.async_send_mqtt(
                 state.ieee_address,
-                {"c4_cmd": f"c4.dmx.led {wire_id:02x} 02 {param_02:02x}"},
+                {"c4_cmd": f"c4.dmx.led {led_id:02x} 02 {param_02:02x}"},
             )
         # Mode-03 / mode-04 RGB color slots. Active LED behavior
         # decides their meaning:
@@ -2037,19 +2065,19 @@ class Control4Manager:
         tracked_color = self._tracked_led_color(slot)
         if tracked_color is not None:
             await self._send_tracked_led_color(
-                state.ieee_address, wire_id, tracked_color, strict=True
+                state.ieee_address, led_id, tracked_color, strict=True
             )
         else:
-            self._tracked_load_colors.pop((state.ieee_address, wire_id), None)
+            self._tracked_load_colors.pop((state.ieee_address, led_id), None)
             if on_color is not None:
                 await self.async_send_mqtt(
                     state.ieee_address,
-                    {"c4_cmd": f"c4.dmx.led {wire_id:02x} 03 {on_color}"},
+                    {"c4_cmd": f"c4.dmx.led {led_id:02x} 03 {on_color}"},
                 )
             if off_color is not None:
                 await self.async_send_mqtt(
                     state.ieee_address,
-                    {"c4_cmd": f"c4.dmx.led {wire_id:02x} 04 {off_color}"},
+                    {"c4_cmd": f"c4.dmx.led {led_id:02x} 04 {off_color}"},
                 )
         # Programmed-mode display. Without a Composer programming
         # engine driving the firmware's internal "state", neither
@@ -2060,15 +2088,17 @@ class Control4Manager:
         if slot.led_mode == "fixed" and tracked_color is None and off_color is not None:
             await self.async_send_mqtt(
                 state.ieee_address,
-                {"c4_cmd": f"c4.dmx.led {wire_id:02x} 05 {off_color}"},
+                {"c4_cmd": f"c4.dmx.led {led_id:02x} 05 {off_color}"},
             )
-        # Store behavior and LED mode in Z2M state for frontend.
+        # Store behavior and LED mode in Z2M state for frontend. The LED mode
+        # goes under the LED's own number, where the converter's read-back
+        # publishes it too.
         firmware_led_mode = "programmed" if slot.led_mode == "fixed" else slot.led_mode
         await self.async_send_mqtt(
             state.ieee_address,
             {
                 f"button_{slot.slot_id}_behavior": slot.behavior,
-                f"button_{slot.slot_id}_led_mode": firmware_led_mode,
+                f"button_{led_id + 1}_led_mode": firmware_led_mode,
             },
         )
 
@@ -2390,7 +2420,7 @@ class Control4Manager:
             color = valid_hex(slot.led_on_color if will_be_on else slot.led_off_color)
             if color is None:
                 continue
-            wire_id = slot.slot_id - 1
+            wire_id = self.led_wire(ieee, slot.slot_id)
             await self.async_try_send_mqtt(
                 ieee,
                 {"c4_cmd": f"c4.dmx.led {wire_id:02x} 05 {color}"},
@@ -2457,7 +2487,9 @@ class Control4Manager:
                 # it instead; the reconnect resync repairs the LED later.
                 await self._send_tracked_led(ieee, slot.slot_id, color)
                 if slot.tracks_other_entity:
-                    load_color_writes.append((ieee, slot.slot_id - 1, color))
+                    load_color_writes.append(
+                        (ieee, self.led_wire(ieee, slot.slot_id), color)
+                    )
             # Every visible override first, then the load-on/load-off colors
             # that keep them in place, so no LED waits behind another's.
             for ieee, wire_id, color in load_color_writes:
@@ -2478,7 +2510,7 @@ class Control4Manager:
         Mode 05 = immediate override: the LED shows this color now,
         bypassing the firmware's on/off state logic.
         """
-        wire_id = slot_id - 1
+        wire_id = self.led_wire(ieee, slot_id)
         clean = valid_hex(color)
         if clean is None:
             LOGGER.error("Not sending invalid LED color %r for slot %s", color, slot_id)
@@ -2537,7 +2569,7 @@ class Control4Manager:
                     sent += 1
                 if slot.tracks_other_entity:
                     await self._update_tracked_load_colors(
-                        ieee, slot.slot_id - 1, color
+                        ieee, self.led_wire(ieee, slot.slot_id), color
                     )
         LOGGER.debug("LED tracking resync: %d LED update(s) sent", sent)
         return sent
