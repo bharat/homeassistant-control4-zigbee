@@ -269,7 +269,7 @@ class TestDeviceState:
         assert state.device_type == "keypaddim"
 
     def test_keypaddim_without_dim_code_stays_keypaddim(self) -> None:
-        # Units that never answer the probe need the override service.
+        # Without a known model, a silent unit can't be told from a keypad dimmer.
         state = DeviceState(ieee_address="0x001", friendly_name="Test")
         state.update_from_mqtt(
             {
@@ -349,6 +349,20 @@ class TestRefineDeviceType:
         self, reported: str | None, dim_code: str | None, expected: str | None
     ) -> None:
         assert refine_device_type(reported, dim_code) == expected
+
+    @pytest.mark.parametrize("dim_code", ["00", "01", None])
+    @pytest.mark.parametrize("reported", ["keypaddim", "keypad", "dimmer", "switch"])
+    def test_relay_model_is_a_switch(self, reported: str, dim_code: str | None) -> None:
+        assert refine_device_type(reported, dim_code, "C4-SW120277") == "switch"
+
+    def test_relay_model_waits_for_a_verdict(self) -> None:
+        # No verdict yet: detection still has to run.
+        assert refine_device_type(None, None, "C4-SW120277") is None
+
+    @pytest.mark.parametrize("model_id", ["C4-APD120", "C4-KD120", "C4-Zigbee", ""])
+    def test_other_models_keep_the_verdict(self, model_id: str) -> None:
+        assert refine_device_type("keypaddim", None, model_id) == "keypaddim"
+        assert refine_device_type("dimmer", "02", model_id) == "dimmer"
 
     def test_update_led_colors_flat_hex(self) -> None:
         state = DeviceState(ieee_address="0x001", friendly_name="Test")

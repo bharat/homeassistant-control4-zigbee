@@ -2626,15 +2626,20 @@ class Control4Manager:
         Return a device's type when it does not rest on live MQTT alone.
 
         That is the stored type (detected and saved, or an override the
-        user set), or the outlet type assigned from the device model.
+        user set), or a type fixed by the device model (the outlet, or a
+        relay-only switch).
         Returns None for a device whose only type is a live MQTT report.
         """
         config = self._store.get_device(ieee_address)
         if config and config.effective_type:
             return config.effective_type
         device = self._devices.get(ieee_address)
-        if device and device.device_type == DEVICE_TYPE_OUTLET:
+        if device is None:
+            return None
+        if device.device_type == DEVICE_TYPE_OUTLET:
             return DEVICE_TYPE_OUTLET
+        if device.device_type == DEVICE_TYPE_SWITCH and device.model_id in RELAY_MODELS:
+            return DEVICE_TYPE_SWITCH
         return None
 
     def has_dimming_table(self, ieee_address: str) -> bool:

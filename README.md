@@ -70,7 +70,7 @@ To move a device to a new Zigbee mesh, use the **13-4-13** factory reset sequenc
 | [C4-KC120277/240](https://docs.control4.com/docs/product/wireless-configurable-keypad/data-sheet/english/latest) | **Confirmed** (C4-KC120277; 240V expected to work, untested) | Configurable Keypad | N/A | Yes | 6 (configurable slots) | Router |
 | [C4-SW120277/240](https://docs.control4.com/docs/product/wireless-switch-120v-277v/data-sheet/english/latest) | **Confirmed** (C4-SW120277, tested by @vemboy200; 240V expected to work, untested) | Switch (on/off) | No | Yes | 2 (rocker) | Router |
 
-The switch works on/off through a `switch` entity (no brightness slider). Units that answer the dim probe are recognised automatically; the rest need `set_device_type` with `switch` (see Troubleshooting).
+The switch works on/off through a `switch` entity (no brightness slider). It is recognised by its reported model.
 
 All newer Control4 Zigbee devices with manufacturer ID `43981` (`0xABCD`) are expected to work.
 
@@ -615,10 +615,12 @@ When Zigbee2MQTT starts, it republishes each device's last cached state, includi
 
 - **A relay-only switch (C4-SW120277) shows a brightness slider**: The
   Zigbee side cannot tell a relay from a dimmer and reports it as a keypad
-  dimmer. Units that answer the dim probe with `00` are recognised as a
-  switch automatically. Units that do not answer at all stay a keypad
-  dimmer; run `set_device_type` with `device_type: switch` on the device's
-  sensor entity to flag them by hand. The Z2M light entity for the device
+  dimmer. The integration recognises it as a switch from the model in
+  Zigbee2MQTT's device list, or from a `00` answer to the dim query. If the
+  model still shows as `C4-Zigbee` there and the unit does not answer, or
+  its button settings were saved under another type, run `set_device_type`
+  with `device_type: switch` on the device's sensor entity. The Z2M light
+  entity for the device
   still exists; use the integration's `switch.<name>_load` entity instead.
 
 - **A dimmer's bottom paddle sends events but does not switch its light
@@ -1020,15 +1022,25 @@ The stack has two halves:
 ### Runtime device detection
 
 All newer C4 devices share identical endpoint structures (1, 196, 197) and
-the same manufacturer ID. The device definition uses a single
-`c4.dmx.dim` query to differentiate:
+the same manufacturer ID, so the type comes from the model name each
+device reports about itself:
 
-| Response | Device | Type |
-|----------|--------|------|
-| `01` | C4-APD120 | Forward-phase dimmer (2 buttons) |
-| `02` | C4-KD120 | Reverse-phase keypad dimmer (6 buttons + load) |
-| `00` | C4-SW120277 | Relay-only switch (2 buttons, on/off load); the Zigbee side reports `keypaddim`, the integration refines it to `switch` from the published `dim_code` |
-| error/timeout | C4-KC120277 | Pure keypad (6 buttons, no load) |
+| Reported model | Type |
+|----------------|------|
+| C4-APD120, C4-FPD120 | `dimmer` (2 buttons + load) |
+| C4-KD120 | `keypaddim` (6 buttons + load) |
+| C4-KC120277 | `keypad` (6 buttons, no load) |
+| C4-SW120277 | `switch` (2 buttons, on/off load); set by the integration, the Zigbee side reports `keypaddim` |
+| C4-V-ROSW120 | `outlet` (1 button); set by the integration |
+
+While the model is not known yet, the answer to a `c4.dmx.dim` query is
+used as a guess: `01` is taken as a dimmer, `02` as a keypad dimmer, `00` as
+a switch, and no answer as a keypad.
+
+The dim code does not identify the model. Tested by @vemboy200: C4-APD120s
+have answered `01`, `02` and `03`, most of them `02` like the C4-KD120, and
+some dimmers gave a different answer after a power cut. Only `00` has been
+specific to one model so far, the C4-SW120277.
 
 ### Config audit sweep
 

@@ -122,8 +122,8 @@ DIMMABLE_TYPES: Final = [DEVICE_TYPE_DIMMER, DEVICE_TYPE_KEYPADDIM]
 # relay-only switch ends up with a dead brightness slider (issue #189).
 # Relay-only hardware answers 00 (7 of 9 C4-SW120277 units on @vemboy200's
 # setup), so a keypaddim verdict carrying one of these codes is refined to
-# the switch type here. Units that answer nothing at all still need the
-# device_type_override service.
+# the switch type here. This is the fallback for a unit whose model is not
+# known yet; see RELAY_MODELS.
 SWITCH_DIM_CODES: Final = frozenset({"00"})
 
 SLOT_COUNT: Final = 6

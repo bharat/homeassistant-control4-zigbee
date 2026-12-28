@@ -340,6 +340,12 @@ for the C4-KC120277 (pure keypad with no load). This was the key to runtime
 device detection — all newer C4 devices share identical Zigbee endpoint
 structures and can't be differentiated by fingerprinting alone.
 
+> **Later finding:** the dim code does not identify the model. On an
+> installation with 51 C4-APD120s (tested by @vemboy200), most answered `02`
+> like the C4-KD120, one answered `03`, and some dimmers gave a different
+> answer after a power cut. Detection now uses the model name each device
+> reports about itself, and the dim code only as a fallback.
+
 ## Decoding Button Behavior and LED Modes on the KD120
 
 The C4-KD120 keypad dimmer presented a deeper challenge than simple
