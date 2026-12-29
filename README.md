@@ -666,6 +666,8 @@ When Zigbee2MQTT starts, it republishes each device's last cached state, includi
   set to **Load Control** (not Programmable). The integration uses
   the Z2M light entity for load control.
 
+- **Setting 100% brightness gives 99%**: Tested by @vemboy200 (C4-APD120). Zigbee brightness normally stops at 254, but this dimmer goes up to 255 and appears to round down, so 254 becomes 99% and 127 (50%) becomes 49%. A Zigbee 3.0 bulb given the same commands reached 50% and 100%. To get the full 100%, tap the top of the switch or turn the light on without a brightness (tested with **Default on level** at 100%).
+
 - **All Control4 devices restart at the same time**: Tested by @vemboy200
   (C4-APD120, C4-KD120 and C4-SW120277 on an Ember coordinator): every
   device did the LED flash it does after pairing, then came back in its
