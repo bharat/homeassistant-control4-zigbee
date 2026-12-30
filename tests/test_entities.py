@@ -555,6 +555,23 @@ class TestOrphanedSlotEntities:
         manager.notify_listeners()
         assert len(self._event_uids(ent_reg, IEEE_DIMMER)) == 8
 
+    async def test_relay_model_removes_the_keypad_slots(
+        self, hass: HomeAssistant
+    ) -> None:
+        """A type fixed by the device list's model may remove entities."""
+        state = DeviceState(
+            ieee_address=IEEE_DIMMER,
+            friendly_name="Bath Fan",
+            model_id="C4-SW120277",
+            device_type=None,
+        )
+        manager, _entry, ent_reg, _added = await self._setup(hass, state)
+        state.update_from_mqtt({"c4_device_type": "keypaddim"})
+        manager.notify_listeners()
+        assert self._event_uids(ent_reg, IEEE_DIMMER) == {
+            self._uid(IEEE_DIMMER, s) for s in (2, 6, "paddle_up", "paddle_down")
+        }
+
     async def test_undetected_device_keeps_restored_entities(
         self, hass: HomeAssistant
     ) -> None:

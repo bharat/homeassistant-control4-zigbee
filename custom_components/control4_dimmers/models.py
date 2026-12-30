@@ -14,6 +14,7 @@ from .const import (
     DEVICE_TYPE_KEYPADDIM,
     DEVICE_TYPE_SWITCH,
     DEVICE_TYPES,
+    RELAY_MODELS,
     SWITCH_DIM_CODES,
 )
 
@@ -212,7 +213,7 @@ class DeviceState:
                 self.dim_code = dim_code
         if "c4_device_type" in payload:
             self.device_type = refine_device_type(
-                payload["c4_device_type"], self.dim_code
+                payload["c4_device_type"], self.dim_code, self.model_id
             )
 
         for btn in range(1, 7):
@@ -326,16 +327,23 @@ def sanitize_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return clean
 
 
-def refine_device_type(reported: str | None, dim_code: str | None) -> str | None:
+def refine_device_type(
+    reported: str | None, dim_code: str | None, model_id: str = ""
+) -> str | None:
     """
     Turn the converter's c4_device_type verdict into the integration's type.
 
-    The converter files any dim answer it does not recognize under
-    keypaddim. A relay-only switch answers one of SWITCH_DIM_CODES, so that
-    verdict plus that code is a switch (issue #189). Every other verdict,
-    including a converter that already reports "switch" itself, passes
-    through untouched.
+    The converter does not know relay-only switches. The model in the
+    Zigbee2MQTT device list settles it: any verdict for one of RELAY_MODELS
+    is a switch, also when the unit never answers the dim query. Without a
+    known model, the dim code decides: the converter files any dim answer it
+    does not recognize under keypaddim, and a relay-only switch answers one
+    of SWITCH_DIM_CODES, so that verdict plus that code is a switch (issue
+    #189). Every other verdict, including a converter that already reports
+    "switch" itself, passes through untouched.
     """
+    if reported is not None and model_id in RELAY_MODELS:
+        return DEVICE_TYPE_SWITCH
     if reported == DEVICE_TYPE_KEYPADDIM and dim_code in SWITCH_DIM_CODES:
         return DEVICE_TYPE_SWITCH
     return reported

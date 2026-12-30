@@ -53,7 +53,7 @@ Key commands:
 - `c4.dmx.bp <btn>` — Button press event
 - `c4.dmx.br <btn>` — Button release event
 - `c4.dmx.cc <btn> <count>` — Click count (tap detection)
-- `c4.dmx.dim` — Query dimmer type (response identifies device model)
+- `c4.dmx.dim` — Query dimmer type (does not identify the model; only a fallback for detection)
 - `c4.dmx.amb <sensor>` — Query ambient light sensor
 - `c4.dmx.blc 00 05 <rgb>` — GET/SET keypad backlight color (`000000` = off; drives hidden LEDs `06`-`0c`)
 - `c4.dmx.ls` — Load status, unsolicited (`0t`) on every load change, never answered to a GET. Ten hex fields: two unknown, level %, volts, mA, W, VA, power factor x1000, then two unknown (field 9 may be an energy counter). Field meanings come from captures (V x mA ≈ VA, VA x PF ≈ W), not documentation.
@@ -175,13 +175,13 @@ HA Device: "Bath Fan"
 └── sensor.bath_fan_power, _voltage, ... # load readings; no dimming numbers
 ```
 
-The Zigbee-side converter cannot tell a relay from a dimmer: it maps dim
-answer `01` to `dimmer`, `02` to `keypaddim`, and anything else to
-`keypaddim`. A relay-only switch answers `00`, so the integration refines a
-`keypaddim` verdict whose `c4_detect_result.dim_code` is `00` into `switch`
+The Zigbee-side converter types a device from its reported model, but has no
+type for a relay and reports it as `keypaddim`. The integration turns any
+verdict into `switch` when the device list's `model_id` is a relay-only model
+(`RELAY_MODELS`). While the model is not known, a `keypaddim` verdict whose
+`c4_detect_result.dim_code` is `00` is also refined into `switch`
 (`models.refine_device_type`). A converter that reports `switch` directly is
-honored as-is. Units that never answer the probe stay `keypaddim` until the
-user runs `set_device_type` with `switch`.
+honored as-is. A stored type or override always wins.
 
 ### Keypad (e.g., Z2M name "Theater Keypad")
 

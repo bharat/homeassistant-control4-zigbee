@@ -677,6 +677,56 @@ class TestManagerDeviceState:
         assert device.state == "ON"
         assert manager.get_device_info(IEEE_SWITCH)["device_type"] == "switch"
 
+    @pytest.mark.parametrize(
+        ("model_id", "expected"),
+        [("C4-SW120277", "switch"), ("C4-Zigbee", "keypaddim")],
+    )
+    async def test_silent_relay_is_typed_from_its_model(
+        self, manager: Control4Manager, model_id: str, expected: str
+    ) -> None:
+        # Some C4-SW120277 units never answer the dim query, so there is no
+        # dim code to go by, only the model in the device list.
+        info = make_bridge_device(ieee=IEEE_SWITCH, friendly_name="Bath Fan")
+        info["model_id"] = model_id
+        await manager._handle_bridge_devices(
+            _make_mqtt_msg("zigbee2mqtt/bridge/devices", [info])
+        )
+        assert manager.devices[IEEE_SWITCH].device_type is None
+        await manager._handle_device_state(
+            _make_mqtt_msg(
+                "zigbee2mqtt/Bath Fan",
+                {
+                    "c4_device_type": "keypaddim",
+                    "c4_detect_result": {"device_type": "keypaddim", "dim_code": None},
+                },
+            )
+        )
+        assert manager.devices[IEEE_SWITCH].device_type == expected
+        # Only the model makes the type trusted enough to remove entities.
+        confirmed = "switch" if expected == "switch" else None
+        assert manager.confirmed_type(IEEE_SWITCH) == confirmed
+
+    async def test_dim_code_alone_does_not_confirm_a_switch(
+        self, manager: Control4Manager
+    ) -> None:
+        await manager._handle_bridge_devices(
+            _make_mqtt_msg(
+                "zigbee2mqtt/bridge/devices",
+                [make_bridge_device(ieee=IEEE_SWITCH, friendly_name="Bath Fan")],
+            )
+        )
+        await manager._handle_device_state(
+            _make_mqtt_msg(
+                "zigbee2mqtt/Bath Fan",
+                {
+                    "c4_device_type": "keypaddim",
+                    "c4_detect_result": {"dim_code": "00"},
+                },
+            )
+        )
+        assert manager.devices[IEEE_SWITCH].device_type == "switch"
+        assert manager.confirmed_type(IEEE_SWITCH) is None
+
     async def test_refinement_survives_buffered_state(
         self, manager: Control4Manager
     ) -> None:
