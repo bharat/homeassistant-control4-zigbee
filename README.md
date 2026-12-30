@@ -528,7 +528,7 @@ Each load-bearing device gets two event entities, **Paddle Up** and **Paddle Dow
 
 On 3-way installs these events usually come from the auxiliary switch: a second switch with no Zigbee radio of its own, such as a Control4 [Auxiliary Keypad, C4-KA](https://docs.control4.com/docs/product/auxiliary-keypad/data-sheet/english/latest/auxiliary-keypad-data-sheet-rev-a.pdf). It talks to the Control4 device over the 3-way wiring, and that device reports its presses. An auxiliary has no LEDs, which is the easiest way to tell one apart. On some models these events come from the device's own paddle instead, including a 2-button dimmer with no auxiliary wired.
 
-Tested by @vemboy200 (C4-KD120): with an auxiliary wired, the device's own rocker reported through its button entities and only the auxiliary fired these events, so check which one fires on your hardware.
+Tested by @vemboy200 (C4-APD120, C4-KD120 and C4-SW120277): with an auxiliary wired, the device's own buttons reported through its button entities and only the auxiliary fired these events, so check which one fires on your hardware. With two auxiliaries on one device (C4-APD120 and C4-KD120), both fire the same two entities, so you can't tell which one was pressed.
 
 ```yaml
 trigger:
