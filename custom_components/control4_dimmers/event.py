@@ -257,7 +257,7 @@ class Control4ButtonEvent(EventEntity):
                     break
 
         device = self._manager.devices.get(self._ieee)
-        led_colors = device.led_colors.get(self._slot_id, {}) if device else {}
+        led_colors, btn_cfg = self._manager.cached_slot(self._ieee, self._slot_id)
 
         on_color = led_colors.get("on", "0000ff")
         off_color = led_colors.get("off", "000000")
@@ -268,7 +268,6 @@ class Control4ButtonEvent(EventEntity):
             off_color = slot_cfg.led_off_color or off_color
             led_mode = slot_cfg.led_mode or led_mode
         elif device:
-            btn_cfg = device.button_configs.get(self._slot_id, {})
             led_mode = btn_cfg.get("led_mode", led_mode)
 
         attrs: dict[str, Any] = {
@@ -296,7 +295,6 @@ class Control4ButtonEvent(EventEntity):
         # device read, including a c4_detect), while in_sync / last_verified
         # reflect only the last verify pass, so the two groups update
         # independently and can momentarily disagree.
-        btn_cfg = device.button_configs.get(self._slot_id, {}) if device else {}
         attrs["observed_on_color"] = (
             f"#{led_colors['on']}" if "on" in led_colors else None
         )

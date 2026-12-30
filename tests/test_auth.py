@@ -62,6 +62,7 @@ def manager(hass: HomeAssistant) -> MagicMock:
             ieee_address=IEEE, friendly_name="Theater", device_type="keypad"
         )
     }
+    mgr.led_wire.return_value = 0x01
     mgr.store = MagicMock(spec=Control4Store)
     mgr.store.get_device.return_value = DeviceConfig(
         ieee_address=IEEE,

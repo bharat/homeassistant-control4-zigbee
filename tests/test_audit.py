@@ -182,6 +182,26 @@ def _matching_payload(slot: SlotConfig) -> dict[str, Any]:
     )
 
 
+def _switch_firmware(ieee: str) -> dict[int, dict[str, Any]]:
+    """
+    Build the read-backs of a switch that matches _switch_config.
+
+    The bottom half answers in two reads: its LED on wire 04 (slot 5) and its
+    behaviour on wire 05 (slot 6).
+    """
+    top, bottom = _switch_config(ieee).slots
+    return {
+        2: _matching_payload(top),
+        5: _fw_payload(
+            5,
+            on=bottom.led_on_color,
+            off=bottom.led_off_color,
+            led_mode=bottom.led_mode,
+        ),
+        6: _fw_payload(6, behavior=bottom.behavior),
+    }
+
+
 class _FakeDevice:
     """
     Stand-in for the converter on the far side of async_send_mqtt.
@@ -838,15 +858,13 @@ class TestAuditPass:
         mgr = _build(mock_hass, [IEEE_A], slot_count=1)
         mgr.store._devices[IEEE_A] = _switch_config(IEEE_A)
         mgr._devices[IEEE_A].device_type = "switch"
-        slots = mgr.store.get_device(IEEE_A).slots
-        fake = _FakeDevice(
-            mgr, IEEE_A, {s.slot_id: _matching_payload(s) for s in slots}
-        )
+        fake = _FakeDevice(mgr, IEEE_A, _switch_firmware(IEEE_A))
         with patch.object(mgr, "async_send_mqtt", new=fake.send):
             summary = await mgr.async_audit_device(IEEE_A)
         assert summary["slots_mismatched"] == 0
         assert [e for e in fake.events if e[0] == "read"] == [
             ("read", 2),
+            ("read", 5),
             ("read", 6),
         ]
         assert not [e for e in fake.events if e[0] == "push"]
@@ -861,13 +879,8 @@ class TestAuditPass:
         mgr = _build(mock_hass, [IEEE_A], slot_count=1)
         mgr.store._devices[IEEE_A] = _switch_config(IEEE_A)
         mgr._devices[IEEE_A].device_type = "switch"
-        top, bottom = mgr.store.get_device(IEEE_A).slots
-        firmware = {
-            2: _fw_payload(
-                2, on="123456", off="000000", led_mode="follow_load", behavior="load_on"
-            ),
-            6: _matching_payload(bottom),
-        }
+        firmware = _switch_firmware(IEEE_A)
+        firmware[2]["c4_led_2_on"] = "123456"
         fake = _FakeDevice(mgr, IEEE_A, firmware, heal_fixes=False)
         with _fast(), patch.object(mgr, "async_send_mqtt", new=fake.send):
             summary = await mgr.async_audit_device(IEEE_A)
@@ -880,7 +893,6 @@ class TestAuditPass:
         assert all("brightness" not in w and "state" not in w for w in writes)
         assert _result(mgr, IEEE_A, 2)["in_sync"] is False
         assert _result(mgr, IEEE_A, 6)["in_sync"] is True
-        assert top.slot_id == 2
 
     @pytest.mark.asyncio
     async def test_unknown_device_returns_none(self, mock_hass: MagicMock) -> None:

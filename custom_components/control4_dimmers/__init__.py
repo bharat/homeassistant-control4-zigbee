@@ -473,7 +473,7 @@ async def _svc_set_led(hass: HomeAssistant, call: ServiceCall) -> None:
     if device is None:
         return
 
-    wire_id = slot_id - 1
+    wire_id = manager.led_wire(ieee, slot_id)
 
     # Update stored config
     config = manager.store.get_device(ieee)
