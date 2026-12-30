@@ -268,6 +268,53 @@ class TestPushUsesTrackedColor:
         ]
 
 
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+class TestUnknownStateLeavesLedAlone:
+    """After a restart the tracked light has no state yet; that is not "off"."""
+
+    @pytest.mark.asyncio
+    async def test_state_change_sends_nothing_until_it_reports(
+        self, manager: Control4Manager, dimmer_state: DeviceState, state: str
+    ) -> None:
+        _setup(manager, dimmer_state, _tracked_slot())
+        listener = _state_listener(manager)
+        await listener(_event("light.living_room", state))
+        assert _sent(manager) == []
+        await listener(_event("light.living_room", "on"))
+        assert _sent(manager)[0] == "c4.dmx.led 01 05 ffffff"
+
+    @pytest.mark.asyncio
+    async def test_resync_skips_it(
+        self, manager: Control4Manager, dimmer_state: DeviceState, state: str
+    ) -> None:
+        _setup(manager, dimmer_state, _tracked_slot())
+        manager.setup_light_tracking()
+        _target_state(manager, state)
+        assert await manager.async_resync_tracked_leds() == 0
+        assert _sent(manager) == []
+        _target_state(manager, "on")
+        assert await manager.async_resync_tracked_leds() == 1
+        assert _sent(manager)[0] == "c4.dmx.led 01 05 ffffff"
+
+    @pytest.mark.asyncio
+    async def test_push_writes_no_colors(
+        self, manager: Control4Manager, dimmer_state: DeviceState, state: str
+    ) -> None:
+        slot = _tracked_slot()
+        _setup(manager, dimmer_state, slot)
+        _target_state(manager, state)
+        await manager._send_slot_commands(dimmer_state, slot)
+        assert not [c for c in _sent(manager) if c.split()[2] in ("03", "04", "05")]
+
+    def test_audit_does_not_judge_the_colors(
+        self, manager: Control4Manager, dimmer_state: DeviceState, state: str
+    ) -> None:
+        slot = _tracked_slot()
+        _setup(manager, dimmer_state, slot)
+        _target_state(manager, state)
+        assert manager._tracked_led_color(slot) is None
+
+
 class TestAuditComparesTrackedColors:
     """A tracked LED is audited against the tracked entity's current color."""
 

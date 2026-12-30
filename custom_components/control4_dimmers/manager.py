@@ -11,7 +11,11 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from homeassistant.components import mqtt
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import (
+    EVENT_STATE_CHANGED,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import Context
 from homeassistant.core import callback as ha_callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -122,6 +126,11 @@ AUDIT_HEAL_MAX_RETRIES = 2
 # How long to wait (ms) for the converter's seq-matched read to come back
 # before giving up on a verify pass.
 VERIFY_TIMEOUT_MS = 5000
+
+# A tracked entity in one of these states is neither on nor off, for example a
+# light that has not reported yet after a Home Assistant restart. LEDs that
+# track it keep the color they have until it reports.
+NO_STATE = (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
 # What one read-after-write verify pass ended with (issue #292).
 VERIFY_OK = "verified"  # the first read matched
@@ -2061,13 +2070,14 @@ class Control4Manager:
         on_color = _cmd_color(slot.led_on_color, state, f"slot {slot.slot_id} on")
         off_color = _cmd_color(slot.led_off_color, state, f"slot {slot.slot_id} off")
         # An LED tracking another entity gets that entity's current color
-        # instead (see _send_tracked_led_color for why all three).
+        # instead (see _send_tracked_led_color for why all three). While that
+        # state is not known the colors are left alone.
         tracked_color = self._tracked_led_color(slot)
         if tracked_color is not None:
             await self._send_tracked_led_color(
                 state.ieee_address, led_id, tracked_color, strict=True
             )
-        else:
+        elif not slot.tracks_other_entity:
             self._tracked_load_colors.pop((state.ieee_address, led_id), None)
             if on_color is not None:
                 await self.async_send_mqtt(
@@ -2085,7 +2095,11 @@ class Control4Manager:
         # Mode 05 is the explicit override that does. The chassis
         # editor's single "Color" picker for fixed mode binds to
         # led_off_color, so the user's picked color lives there.
-        if slot.led_mode == "fixed" and tracked_color is None and off_color is not None:
+        if (
+            slot.led_mode == "fixed"
+            and not slot.tracks_other_entity
+            and off_color is not None
+        ):
             await self.async_send_mqtt(
                 state.ieee_address,
                 {"c4_cmd": f"c4.dmx.led {led_id:02x} 05 {off_color}"},
@@ -2186,11 +2200,14 @@ class Control4Manager:
         Return the color an LED tracking another entity should show now.
 
         None when the slot does not track an entity other than its own
-        load. An entity that is missing or not "on" shows the off color.
+        load, or while that entity's state is not known. An entity that is
+        missing or not "on" shows the off color.
         """
         if not slot.tracks_other_entity or slot.led_track_entity_id is None:
             return None
         target = self._hass.states.get(slot.led_track_entity_id)
+        if target is not None and target.state in NO_STATE:
+            return None
         is_on = target is not None and target.state == "on"
         return valid_hex(slot.led_on_color if is_on else slot.led_off_color)
 
@@ -2470,7 +2487,7 @@ class Control4Manager:
                 return
             LOGGER.debug("LED tracking: state change detected for %s", entity_id)
             new_state = event.data.get("new_state")
-            if new_state is None:
+            if new_state is None or new_state.state in NO_STATE:
                 return
             is_on = new_state.state == "on"
             now = time.monotonic()
@@ -2558,7 +2575,7 @@ class Control4Manager:
         sent = 0
         for entity_id, slots in self._led_tracking.items():
             target = self._hass.states.get(entity_id)
-            if target is None:
+            if target is None or target.state in NO_STATE:
                 continue
             is_on = target.state == "on"
             for ieee, slot, on_color, off_color in slots:
