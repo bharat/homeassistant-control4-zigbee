@@ -508,7 +508,7 @@ hold_action:
     brightness_step_pct: -25
 ```
 
-For a Zigbee2MQTT light, the hold sends one `brightness_move` and the release sends the stop, so the light ramps itself as smoothly as holding a native dimmer. Other lights step once a second instead. Any other Hold action (a script, a light action with other data such as `brightness`) runs again about once a second for as long as the button is held.
+For a Zigbee2MQTT light, the hold sends one `brightness_move` and the release sends the stop, so the light ramps itself as smoothly as holding a native dimmer. Other lights, including Zigbee2MQTT groups and lights with several endpoints, step once a second instead. Any other Hold action (a script, a light action with other data such as `brightness`) runs again about once a second for as long as the button is held.
 
 A button with a Hold action runs its Tap action when a short press is released (about 100 ms after the press) instead of the moment it is pressed, so holding never runs the tap first. Buttons without a Hold action still act on press. The button's event entity fires `hold` once when the hold starts and `released` when it ends. An auxiliary switch's event entities do the same, so an automation can use them; the hold itself dims the device's own load, as the firmware does by itself.
 
