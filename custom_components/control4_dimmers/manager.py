@@ -169,6 +169,7 @@ _BUTTON_PRESS_RE = re.compile(r"button_([1-6])_(press|scene)")
 _BUTTON_RELEASE_RE = re.compile(r"button_([1-6])_release")
 _BUTTON_CLICK_RE = re.compile(r"button_([1-6])_click_([1-9][0-9]?)")
 _BUTTON_HOLD_RE = re.compile(r"button_([1-6])_hold(_release)?")
+_PADDLE_HOLD_RE = re.compile(r"(paddle_up|paddle_down)_hold(_release)?")
 _PADDLE_RE = re.compile(
     r"(paddle_up|paddle_down)_(?:(press|scene|release)|click_([1-9][0-9]?))"
 )
@@ -219,13 +220,13 @@ class Control4Manager:
         self._press_pairs: dict[tuple[str, int | str], tuple[str, float]] = {}
         # Buttons held right now, so "hold" fires once per hold even though
         # the device repeats c4.dmx.hc about once a second.
-        self._held: set[tuple[str, int]] = set()
+        self._held: set[tuple[str, int | str]] = set()
         # Context of a press whose tap waits for the release, so the event and
         # the action still share one.
         self._waiting_taps: dict[tuple[str, int], Context] = {}
         # Held buttons ramping a Zigbee2MQTT light -> that light's IEEE, so
         # the release can stop it.
-        self._moving: dict[tuple[str, int], str] = {}
+        self._moving: dict[tuple[str, int | str], str] = {}
         # Last ramp direction (+1 / -1) per button, for toggle holds.
         self._ramp_directions: dict[tuple[str, int], int] = {}
         self._light_track_unsubs: list[Callable[[], None]] = []  # state listeners
@@ -395,6 +396,14 @@ class Control4Manager:
         load directly, so we only surface the event for automations; there is
         no software action to run. Returns True if the action was a paddle.
         """
+        hold_match = _PADDLE_HOLD_RE.fullmatch(action_str)
+        if hold_match:
+            self._track_hold(
+                (device.ieee_address, hold_match.group(1)),
+                Context(),
+                released=hold_match.group(2) is not None,
+            )
+            return True
         paddle_match = _PADDLE_RE.fullmatch(action_str)
         if not paddle_match:
             return False
@@ -404,6 +413,8 @@ class Control4Manager:
         if verb == "release":
             self.fire_button_event(device.ieee_address, paddle_id, "released", context)
         elif verb in ("press", "scene"):
+            if verb == "press":
+                self._end_hold((device.ieee_address, paddle_id))
             self._fire_pressed(device.ieee_address, paddle_id, verb, context)
         else:  # click_N
             event_type = _click_count_to_event_type(int(paddle_match.group(3)))
@@ -582,17 +593,11 @@ class Control4Manager:
             return True
         key = (ieee, slot_id)
         context = Context()
-        if hold_match.group(2):
-            if key in self._held:
-                self.fire_button_event(ieee, slot_id, "released", context)
-            self._end_hold(key)
+        released = hold_match.group(2) is not None
+        new_hold = self._track_hold(key, context, released=released)
+        if released:
             return True
-
-        new_hold = key not in self._held
-        if new_hold:
-            self._held.add(key)
-            self._waiting_taps.pop(key, None)
-            self.fire_button_event(ieee, slot_id, "hold", context)
+        self._waiting_taps.pop(key, None)
         config = self._store.get_device(ieee)
         slot = self._find_slot(config, slot_id) if config else None
         # The firmware dims its own load while a load button is held.
@@ -602,6 +607,25 @@ class Control4Manager:
             and slot.behavior not in ("load_on", "load_off", "toggle_load")
         ):
             self._run_hold_action(key, slot.hold_action, context, new_hold=new_hold)
+        return True
+
+    def _track_hold(
+        self, key: tuple[str, int | str], context: Context, *, released: bool
+    ) -> bool:
+        """
+        Fire "hold" once per hold and "released" when it ends.
+
+        Returns whether this frame started a new hold.
+        """
+        if released:
+            if key in self._held:
+                self.fire_button_event(*key, "released", context)
+            self._end_hold(key)
+            return False
+        if key in self._held:
+            return False
+        self._held.add(key)
+        self.fire_button_event(*key, "hold", context)
         return True
 
     def _run_hold_action(
@@ -634,7 +658,7 @@ class Control4Manager:
             {"brightness_move_onoff": rate} if step > 0 else {"brightness_move": -rate},
         )
 
-    def _end_hold(self, key: tuple[str, int]) -> None:
+    def _end_hold(self, key: tuple[str, int | str]) -> None:
         """Forget a hold and stop the light it was ramping, if any."""
         self._held.discard(key)
         target_ieee = self._moving.pop(key, None)

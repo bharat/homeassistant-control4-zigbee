@@ -493,3 +493,38 @@ class TestSlotsAndCleanup:
         )
         starts = [p for _, p in _payloads(publish) if "brightness_move_onoff" in p]
         assert len(starts) == ACTION_RATE_LIMIT
+
+
+class TestAuxiliaryHolds:
+    """An auxiliary switch's hold fires events; the firmware dims the load."""
+
+    @pytest.mark.parametrize("paddle", ["paddle_up", "paddle_down"])
+    def test_hold_and_release_events(
+        self, manager: Control4Manager, dimmer_state: DeviceState, paddle: str
+    ) -> None:
+        events: list[str] = []
+        manager.register_event_callback(
+            IEEE_DIMMER, paddle, lambda kind, _context: events.append(kind)
+        )
+        publish = _run(
+            manager,
+            dimmer_state,
+            (
+                f"{paddle}_press",
+                f"{paddle}_hold",
+                f"{paddle}_hold",
+                f"{paddle}_hold_release",
+            ),
+        )
+        assert events == ["pressed", "hold", "released"]
+        publish.assert_not_called()
+
+    def test_lost_release_does_not_swallow_the_next_hold(
+        self, manager: Control4Manager, dimmer_state: DeviceState
+    ) -> None:
+        events: list[str] = []
+        manager.register_event_callback(
+            IEEE_DIMMER, "paddle_up", lambda kind, _context: events.append(kind)
+        )
+        _run(manager, dimmer_state, ("paddle_up_press", "paddle_up_hold") * 2)
+        assert events.count("hold") == 2
