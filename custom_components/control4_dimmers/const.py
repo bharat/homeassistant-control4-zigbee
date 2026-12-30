@@ -188,6 +188,7 @@ BUTTON_EVENT_TYPES: Final[list[str]] = [
     "single_tap",
     "double_tap",
     "triple_tap",
+    "hold",
 ]
 
 # Relay-only models. A relay can report another type, from a stored override or

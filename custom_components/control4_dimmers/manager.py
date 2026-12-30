@@ -137,6 +137,13 @@ VERIFY_UNREAD = "unread"  # read timed out, publish failed or pass errored
 # two still gets exactly one "pressed" per tap.
 PRESS_PAIR_WINDOW = 2.0
 
+# Default hold-to-dim speed in percent per second (a native C4 hold ramps at
+# roughly 18%/s).
+HOLD_RAMP_PCT_PER_SECOND = 15
+# Fastest rate a Zigbee level "move" command can carry, in steps per second
+# (255 means "use the device's default rate").
+HOLD_RATE_MAX = 254
+
 # Inbound MQTT is untrusted: any client that can publish to the broker can
 # write a device's state topic or the bridge/devices list. These bound what
 # such a publisher can make the integration do.
@@ -161,6 +168,7 @@ _FRIENDLY_NAME_MAX = 128
 _BUTTON_PRESS_RE = re.compile(r"button_([1-6])_(press|scene)")
 _BUTTON_RELEASE_RE = re.compile(r"button_([1-6])_release")
 _BUTTON_CLICK_RE = re.compile(r"button_([1-6])_click_([1-9][0-9]?)")
+_BUTTON_HOLD_RE = re.compile(r"button_([1-6])_hold(_release)?")
 _PADDLE_RE = re.compile(
     r"(paddle_up|paddle_down)_(?:(press|scene|release)|click_([1-9][0-9]?))"
 )
@@ -209,6 +217,17 @@ class Control4Manager:
         # (ieee, slot_id | paddle_id) -> (verb that fired "pressed", monotonic
         # time), waiting for the other half of the press/scene pair.
         self._press_pairs: dict[tuple[str, int | str], tuple[str, float]] = {}
+        # Buttons held right now, so "hold" fires once per hold even though
+        # the device repeats c4.dmx.hc about once a second.
+        self._held: set[tuple[str, int]] = set()
+        # Context of a press whose tap waits for the release, so the event and
+        # the action still share one.
+        self._waiting_taps: dict[tuple[str, int], Context] = {}
+        # Held buttons ramping a Zigbee2MQTT light -> that light's IEEE, so
+        # the release can stop it.
+        self._moving: dict[tuple[str, int], str] = {}
+        # Last ramp direction (+1 / -1) per button, for toggle holds.
+        self._ramp_directions: dict[tuple[str, int], int] = {}
         self._light_track_unsubs: list[Callable[[], None]] = []  # state listeners
         # resolved tracked entity_id -> [(ieee, slot_id, on_color, off_color)],
         # rebuilt by setup_light_tracking. Kept so a reconnect can re-send
@@ -450,7 +469,9 @@ class Control4Manager:
         if not action_str or not isinstance(action_str, str):
             return
 
-        if self._dispatch_paddle_action(device, action_str):
+        if self._dispatch_paddle_action(
+            device, action_str
+        ) or self._dispatch_hold_action(device, action_str):
             return
 
         # One context per physical press, shared by the event entity's state
@@ -465,6 +486,10 @@ class Control4Manager:
             if not self._slot_exists(device, slot_id):
                 return
             is_scene = press_match.group(2) == "scene"
+            if not is_scene:
+                # A new press means any earlier hold is over, even if its
+                # release frame was lost.
+                self._end_hold((device.ieee_address, slot_id))
             self._fire_pressed(
                 device.ieee_address, slot_id, press_match.group(2), context
             )
@@ -481,11 +506,21 @@ class Control4Manager:
             # (issue #242). Explicit press_button service calls still act.
             # Programmable buttons: the press frame executes tap_action
             # immediately, unless double_tap is configured, in which case
-            # the click_count frame decides. The scene frame never acts.
+            # the click_count frame decides. With a hold_action the tap waits
+            # for the scene frame instead: the device sends it when a short
+            # press is released and never for a hold, so a hold does not
+            # tap first.
+            waits_for_release = bool(slot and slot.hold_action)
+            if waits_for_release:
+                key = (device.ieee_address, slot_id)
+                if is_scene:
+                    context = self._waiting_taps.pop(key, context)
+                else:
+                    self._waiting_taps[key] = context
             is_load = behavior in ("load_on", "load_off", "toggle_load")
             if (
                 not is_load
-                and not is_scene
+                and is_scene == waits_for_release
                 and (not slot or not slot.double_tap_action)
             ):
                 self._schedule_action(device.ieee_address, slot_id, "pressed", context)
@@ -526,6 +561,161 @@ class Control4Manager:
                     device.ieee_address, slot_id, "double_tap", context
                 )
             return
+
+    def _dispatch_hold_action(self, device: DeviceState, action_str: str) -> bool:
+        """
+        Handle button_N_hold / button_N_hold_release (c4.dmx.hc / c4.dmx.he).
+
+        Returns True if the action was a hold frame. The device sends
+        c4.dmx.hc about 400 ms into a press, repeats it about once a second
+        while the button stays down, and sends c4.dmx.he on release. "hold"
+        fires once per hold and "released" when it ends. A hold_action aimed
+        at a light ramps it until the release; any other hold_action runs on
+        every repeat.
+        """
+        hold_match = _BUTTON_HOLD_RE.fullmatch(action_str)
+        if not hold_match:
+            return False
+        ieee = device.ieee_address
+        slot_id = self._button_slot(device, int(hold_match.group(1)))
+        if not self._slot_exists(device, slot_id):
+            return True
+        key = (ieee, slot_id)
+        context = Context()
+        if hold_match.group(2):
+            if key in self._held:
+                self.fire_button_event(ieee, slot_id, "released", context)
+            self._end_hold(key)
+            return True
+
+        new_hold = key not in self._held
+        if new_hold:
+            self._held.add(key)
+            self._waiting_taps.pop(key, None)
+            self.fire_button_event(ieee, slot_id, "hold", context)
+        config = self._store.get_device(ieee)
+        slot = self._find_slot(config, slot_id) if config else None
+        # The firmware dims its own load while a load button is held.
+        if (
+            slot is not None
+            and slot.hold_action
+            and slot.behavior not in ("load_on", "load_off", "toggle_load")
+        ):
+            self._run_hold_action(key, slot.hold_action, context, new_hold=new_hold)
+        return True
+
+    def _run_hold_action(
+        self, key: tuple[str, int], action: Any, context: Context, *, new_hold: bool
+    ) -> None:
+        """Start or continue a ramp, or run any other hold action once more."""
+        ieee, slot_id = key
+        ramp = self._hold_ramp(key, action, new_hold=new_hold)
+        if ramp is None:
+            self._schedule_action(ieee, slot_id, "hold", context)
+            return
+        target, step = ramp
+        target_ieee = self._z2m_light_ieee(target)
+        if target_ieee is not None and not new_hold:
+            return  # already ramping by itself until the release
+        if not self._allow_action(ieee, slot_id):
+            return
+        if target_ieee is None:
+            # Not a plain Zigbee2MQTT light: step it once per repeat instead.
+            self._hass.async_create_task(
+                self._async_step_light(target, step, context),
+                f"c4_hold_step_{ieee}_{slot_id}",
+            )
+            return
+        rate = min(HOLD_RATE_MAX, max(1, round(abs(step) * 255 / 100)))
+        self._moving[key] = target_ieee
+        # Brightening also turns an off light on.
+        self._publish_move(
+            target_ieee,
+            {"brightness_move_onoff": rate} if step > 0 else {"brightness_move": -rate},
+        )
+
+    def _end_hold(self, key: tuple[str, int]) -> None:
+        """Forget a hold and stop the light it was ramping, if any."""
+        self._held.discard(key)
+        target_ieee = self._moving.pop(key, None)
+        if target_ieee is not None:
+            self._publish_move(target_ieee, {"brightness_move": 0})
+
+    def _publish_move(self, ieee: str, payload: dict[str, int]) -> None:
+        """Send a brightness_move to any Zigbee2MQTT light, by IEEE."""
+        self._hass.async_create_task(
+            self._async_publish_move(ieee, payload), f"c4_hold_move_{ieee}"
+        )
+
+    async def _async_publish_move(self, ieee: str, payload: dict[str, int]) -> None:
+        """Publish a brightness_move; nothing awaits this, so log a failure."""
+        try:
+            await mqtt.async_publish(
+                self._hass, f"{self.mqtt_topic}/{ieee}/set", json.dumps(payload), qos=1
+            )
+        except HomeAssistantError as err:
+            LOGGER.warning("Hold-to-dim command for %s not sent: %s", ieee, err)
+
+    async def _async_step_light(
+        self, entity_id: str, step: float, context: Context
+    ) -> None:
+        """Step a light's brightness once; nothing awaits this, so log a failure."""
+        try:
+            await self._hass.services.async_call(
+                "light",
+                "turn_on",
+                {"entity_id": entity_id, "brightness_step_pct": step, "transition": 1},
+                context=context,
+            )
+        except HomeAssistantError as err:
+            LOGGER.warning("Hold-to-dim step for %s failed: %s", entity_id, err)
+
+    def _hold_ramp(
+        self, key: tuple[str, int], action: Any, *, new_hold: bool
+    ) -> tuple[str, float] | None:
+        """
+        Read a hold action as a ramp: (target light, signed % per second).
+
+        light.turn_on brightens, light.turn_off dims, and light.toggle
+        alternates: it brightens an off light, otherwise it reverses this
+        button's last direction, starting with dim. Returns None for any
+        other action, which then simply repeats while held.
+        """
+        parsed = _parse_ramp_action(action)
+        if parsed is None:
+            return None
+        service, entity_id, step = parsed
+        target = self._resolve_entity_id(key[0], entity_id)
+        if target is None:
+            return None
+        if service == "light.turn_on":
+            return target, step
+        if service == "light.turn_off":
+            return target, -abs(step)
+        if new_hold or key not in self._ramp_directions:
+            state = self._hass.states.get(target)
+            if state is None or state.state != "on":
+                direction = 1
+            else:
+                direction = -self._ramp_directions.get(key, 1)
+            self._ramp_directions[key] = direction
+        return target, abs(step) * self._ramp_directions[key]
+
+    def _z2m_light_ieee(self, entity_id: str) -> str | None:
+        """
+        Return the IEEE of a single-endpoint Zigbee2MQTT light, or None.
+
+        Zigbee2MQTT's unique ID for one is <ieee>_light_<base topic>. A
+        multi-endpoint light (light_l1) or a group doesn't match and is
+        stepped instead.
+        """
+        entry = er.async_get(self._hass).async_get(entity_id)
+        if entry is None or entry.platform != "mqtt":
+            return None
+        ieee, _, rest = entry.unique_id.partition("_")
+        if not _IEEE_RE.fullmatch(ieee) or rest != f"light_{self.mqtt_topic}":
+            return None
+        return ieee
 
     def _button_slot(self, device: DeviceState, button: int) -> int:
         """
@@ -799,6 +989,12 @@ class Control4Manager:
             del self._verify_reads[key]
         for key in [k for k in self._press_pairs if k[0] == ieee]:
             del self._press_pairs[key]
+        for held in [k for k in self._held if k[0] == ieee]:
+            self._end_hold(held)
+        for held in [k for k in self._waiting_taps if k[0] == ieee]:
+            del self._waiting_taps[held]
+        for held in [k for k in self._ramp_directions if k[0] == ieee]:
+            del self._ramp_directions[held]
         for key in [k for k in self._action_times if k[0] == ieee]:
             del self._action_times[key]
         for key in [k for k in self._led_cooldowns if k[0] == ieee]:
@@ -2994,6 +3190,39 @@ _CLICK_COUNT_MAP: dict[int, str] = {
     2: "double_tap",
     3: "triple_tap",
 }
+
+
+def _parse_ramp_action(action: Any) -> tuple[str, str, float] | None:
+    """
+    Return (service, target light, % per second) if a hold action is a ramp.
+
+    A ramp is light.turn_on, light.turn_off or light.toggle aimed at one
+    light, with no data other than brightness_step_pct (the speed, default
+    HOLD_RAMP_PCT_PER_SECOND; its sign sets turn_on's direction) and
+    transition. Anything else is an ordinary action.
+    """
+    if not isinstance(action, dict):
+        return None
+    service = action.get("action")
+    target = action.get("target") or {}
+    data = action.get("data") or {}
+    if not isinstance(target, dict) or not isinstance(data, dict):
+        return None
+    entity_id = target.get("entity_id")
+    if isinstance(entity_id, list) and len(entity_id) == 1:
+        entity_id = entity_id[0]
+    step = data.get("brightness_step_pct", HOLD_RAMP_PCT_PER_SECOND)
+    if (
+        service not in ("light.turn_on", "light.turn_off", "light.toggle")
+        or not isinstance(entity_id, str)
+        or not (entity_id.startswith("light.") or entity_id == "__self_load__")
+        or set(data) - {"brightness_step_pct", "transition"}
+        or not isinstance(step, (int, float))
+        or isinstance(step, bool)
+        or not step
+    ):
+        return None
+    return service, entity_id, step
 
 
 def _click_count_to_event_type(count: int) -> str:

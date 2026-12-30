@@ -21,7 +21,7 @@ Pairs with a Zigbee2MQTT stack that speaks the Control4 protocol natively
 - Control C4 dimmers and keypads through Home Assistant using standard Zigbee.
 - Configure buttons with a visual chassis editor in a custom Lovelace card.
 - Set per-button LED colors with a native HA color picker (on-state and off-state independently).
-- Trigger automations from physical button events (`pressed`, `released`, `single_tap`, `double_tap`, `triple_tap`) exposed as HA event entities.
+- Trigger automations from physical button events (`pressed`, `released`, `single_tap`, `double_tap`, `triple_tap`, `hold`) exposed as HA event entities.
 - Auto-detect device type (dimmer, keypad dimmer, or pure keypad) at pairing time.
 - Read stored LED colors from device firmware so dimmers retain their existing C4 colors.
 - See each load's power, voltage, current, apparent power and power factor, measured by the device itself.
@@ -486,6 +486,31 @@ Each button has a **Mode** (for dimmers/keypad-dimmers):
 - **Programmable** — button fires an HA event entity. You can
   configure actions for Tap, Double Tap, and Hold using HA's
   `ha-service-picker` (any HA service + target entity).
+
+#### Hold to dim another light
+
+A Programmable button's Hold action starts about 400 ms into a press. Pointing it at a light dims that light for as long as the button is held, and this works straight from the card's Hold picker:
+
+| Hold action | While held |
+|---|---|
+| `light.turn_on` | brightens (turns the light on if it is off) |
+| `light.turn_off` | dims |
+| `light.toggle` | alternates: brightens an off light, otherwise reverses this button's last direction, starting with dim |
+
+The ramp runs at 15% per second. A `brightness_step_pct` in the action's data sets a different speed (and, for `light.turn_on`, a negative value dims):
+
+```yaml
+hold_action:
+  action: light.turn_on
+  target:
+    entity_id: light.living_room
+  data:
+    brightness_step_pct: -25
+```
+
+For a Zigbee2MQTT light, the hold sends one `brightness_move` and the release sends the stop, so the light ramps itself as smoothly as holding a native dimmer. Other lights step once a second instead. Any other Hold action (a script, a light action with other data such as `brightness`) runs again about once a second for as long as the button is held.
+
+A button with a Hold action runs its Tap action when a short press is released (about 100 ms after the press) instead of the moment it is pressed, so holding never runs the tap first. Buttons without a Hold action still act on press. The button's event entity fires `hold` once when the hold starts and `released` when it ends.
 
 #### LED modes (for Programmable buttons)
 
