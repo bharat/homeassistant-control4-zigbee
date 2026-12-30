@@ -17,7 +17,7 @@ from homeassistant.core import callback as ha_callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .audit import (
@@ -143,6 +143,9 @@ HOLD_RAMP_PCT_PER_SECOND = 15
 # Fastest rate a Zigbee level "move" command can carry, in steps per second
 # (255 means "use the device's default rate").
 HOLD_RATE_MAX = 254
+# A held button repeats its hold frame about once a second. After this many
+# seconds without one, the release frame was lost and the hold is over.
+HOLD_TIMEOUT = 3.0
 
 # Inbound MQTT is untrusted: any client that can publish to the broker can
 # write a device's state topic or the bridge/devices list. These bound what
@@ -227,6 +230,8 @@ class Control4Manager:
         # Held buttons ramping a Zigbee2MQTT light -> that light's IEEE, so
         # the release can stop it.
         self._moving: dict[tuple[str, int | str], str] = {}
+        # Cancels the timer that ends each running hold if its repeats stop.
+        self._hold_timers: dict[tuple[str, int | str], Callable[[], None]] = {}
         # Last ramp direction (+1 / -1) per button, for toggle holds.
         self._ramp_directions: dict[tuple[str, int], int] = {}
         self._light_track_unsubs: list[Callable[[], None]] = []  # state listeners
@@ -423,21 +428,23 @@ class Control4Manager:
 
     def _fire_pressed(
         self, ieee: str, slot_id: int | str, verb: str, context: Context | None = None
-    ) -> None:
+    ) -> bool:
         """
         Fire one "pressed" event per tap from a press/scene pair.
 
         The firmware sends c4.dmx.bp and c4.dmx.sc for the same tap. The
         first of the two fires "pressed"; the other is dropped if it arrives
         within PRESS_PAIR_WINDOW. A repeat of the same verb is a new tap.
+        Returns whether this frame fired the event.
         """
         key = (ieee, slot_id)
         now = time.monotonic()
         pending = self._press_pairs.pop(key, None)
         if pending and pending[0] != verb and now - pending[1] < PRESS_PAIR_WINDOW:
-            return
+            return False
         self._press_pairs[key] = (verb, now)
         self.fire_button_event(ieee, slot_id, "pressed", context)
+        return True
 
     def _slot_exists(self, device: DeviceState, slot_id: int) -> bool:
         """Return whether a slot belongs to the device's type (True if untyped)."""
@@ -501,7 +508,7 @@ class Control4Manager:
                 # A new press means any earlier hold is over, even if its
                 # release frame was lost.
                 self._end_hold((device.ieee_address, slot_id))
-            self._fire_pressed(
+            new_tap = self._fire_pressed(
                 device.ieee_address, slot_id, press_match.group(2), context
             )
             config = self._store.get_device(device.ieee_address)
@@ -520,20 +527,20 @@ class Control4Manager:
             # the click_count frame decides. With a hold_action the tap waits
             # for the scene frame instead: the device sends it when a short
             # press is released and never for a hold, so a hold does not
-            # tap first.
-            waits_for_release = bool(slot and slot.hold_action)
-            if waits_for_release:
-                key = (device.ieee_address, slot_id)
-                if is_scene:
-                    context = self._waiting_taps.pop(key, context)
-                else:
-                    self._waiting_taps[key] = context
-            is_load = behavior in ("load_on", "load_off", "toggle_load")
-            if (
-                not is_load
-                and is_scene == waits_for_release
-                and (not slot or not slot.double_tap_action)
+            # tap first. If no scene frame comes, the release or click_count
+            # frame runs the waiting tap.
+            if behavior in ("load_on", "load_off", "toggle_load") or (
+                slot and slot.double_tap_action
             ):
+                return
+            if slot and slot.hold_action:
+                key = (device.ieee_address, slot_id)
+                if not is_scene:
+                    self._waiting_taps[key] = context
+                elif not self._run_waiting_tap(key) and new_tap:
+                    # A scene frame without its press frame is still a tap.
+                    self._schedule_action(*key, "pressed", context)
+            elif not is_scene:
                 self._schedule_action(device.ieee_address, slot_id, "pressed", context)
             return
 
@@ -544,6 +551,7 @@ class Control4Manager:
             if not self._slot_exists(device, slot_id):
                 return
             self.fire_button_event(device.ieee_address, slot_id, "released", context)
+            self._run_waiting_tap((device.ieee_address, slot_id))
             return
 
         # button_N_click_C  (from c4.dmx.cc)
@@ -555,6 +563,7 @@ class Control4Manager:
             count = int(click_match.group(2))
             event_type = _click_count_to_event_type(count)
             self.fire_button_event(device.ieee_address, slot_id, event_type, context)
+            self._run_waiting_tap((device.ieee_address, slot_id))
             # Load-control buttons: firmware handles load, skip software actions
             config = self._store.get_device(device.ieee_address)
             slot = self._find_slot(config, slot_id) if config else None
@@ -572,6 +581,14 @@ class Control4Manager:
                     device.ieee_address, slot_id, "double_tap", context
                 )
             return
+
+    def _run_waiting_tap(self, key: tuple[str, int]) -> bool:
+        """Run the tap a press left waiting, once. Returns whether one was."""
+        context = self._waiting_taps.pop(key, None)
+        if context is None:
+            return False
+        self._schedule_action(*key, "pressed", context)
+        return True
 
     def _dispatch_hold_action(self, device: DeviceState, action_str: str) -> bool:
         """
@@ -622,11 +639,25 @@ class Control4Manager:
                 self.fire_button_event(*key, "released", context)
             self._end_hold(key)
             return False
+        self._restart_hold_timer(key)
         if key in self._held:
             return False
         self._held.add(key)
         self.fire_button_event(*key, "hold", context)
         return True
+
+    def _restart_hold_timer(self, key: tuple[str, int | str]) -> None:
+        """End the hold by itself if no repeat follows within HOLD_TIMEOUT."""
+        if cancel := self._hold_timers.pop(key, None):
+            cancel()
+
+        @ha_callback
+        def _timed_out(_now: datetime) -> None:
+            self._hold_timers.pop(key, None)
+            LOGGER.debug("Hold on %s slot %s ended without a release", *key)
+            self._track_hold(key, Context(), released=True)
+
+        self._hold_timers[key] = async_call_later(self._hass, HOLD_TIMEOUT, _timed_out)
 
     def _run_hold_action(
         self, key: tuple[str, int], action: Any, context: Context, *, new_hold: bool
@@ -661,6 +692,8 @@ class Control4Manager:
     def _end_hold(self, key: tuple[str, int | str]) -> None:
         """Forget a hold and stop the light it was ramping, if any."""
         self._held.discard(key)
+        if cancel := self._hold_timers.pop(key, None):
+            cancel()
         target_ieee = self._moving.pop(key, None)
         if target_ieee is not None:
             self._publish_move(target_ieee, {"brightness_move": 0})
@@ -832,6 +865,10 @@ class Control4Manager:
         for unsub in self._subscriptions:
             unsub()
         self._subscriptions.clear()
+        # No release frame will reach this instance, so stop moving lights now.
+        for held in list(self._held):
+            self._end_hold(held)
+        self._waiting_taps.clear()
         for unsub in self._light_track_unsubs:
             unsub()
         self._light_track_unsubs.clear()

@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.control4_dimmers.const import BUTTON_EVENT_TYPES
 from custom_components.control4_dimmers.manager import (
     ACTION_RATE_LIMIT,
+    HOLD_TIMEOUT,
     Control4Manager,
     _parse_ramp_action,
 )
@@ -60,6 +61,31 @@ def entity_registry() -> Any:
         return_value=registry,
     ):
         yield registry
+
+
+class _Timers:
+    """Stand-in for async_call_later that tests fire by hand."""
+
+    def __init__(self) -> None:
+        self.pending: list[Any] = []
+
+    def __call__(self, _hass: Any, delay: float, action: Any) -> Any:
+        assert delay == HOLD_TIMEOUT
+        self.pending.append(action)
+        return lambda: self.pending.remove(action)
+
+    def expire(self) -> None:
+        pending, self.pending = self.pending, []
+        for action in pending:
+            action(None)
+
+
+@pytest.fixture(autouse=True)
+def timers() -> Any:
+    """Capture the hold timers."""
+    fake = _Timers()
+    with patch("custom_components.control4_dimmers.manager.async_call_later", fake):
+        yield fake
 
 
 def _finish(coro: Coroutine[Any, Any, None], _name: str) -> None:
@@ -232,6 +258,52 @@ class TestTapWaitsForRelease:
         _run(manager, keypad_state, ("button_2_press", "button_2_scene"))
         assert _triggers(press) == ["pressed"]
 
+    @pytest.mark.parametrize("last", ["button_2_release", "button_2_click_1"])
+    def test_tap_runs_without_a_scene(
+        self, manager: Control4Manager, keypad_state: DeviceState, last: str
+    ) -> None:
+        press, _events = _setup(manager, keypad_state, tap_action=TAP, hold_action=TAP)
+        _run(manager, keypad_state, ("button_2_press", last))
+        assert _triggers(press) == ["pressed"]
+
+    @pytest.mark.parametrize(
+        "frames",
+        [
+            ("button_2_press", "button_2_scene", "button_2_release"),
+            ("button_2_press", "button_2_release", "button_2_scene"),
+            ("button_2_press", "button_2_scene", "button_2_click_1"),
+        ],
+    )
+    def test_tap_never_runs_twice(
+        self,
+        manager: Control4Manager,
+        keypad_state: DeviceState,
+        frames: tuple[str, ...],
+    ) -> None:
+        press, _events = _setup(manager, keypad_state, tap_action=TAP, hold_action=TAP)
+        _run(manager, keypad_state, frames)
+        assert _triggers(press) == ["pressed"]
+
+    def test_scene_without_a_press_still_taps(
+        self, manager: Control4Manager, keypad_state: DeviceState
+    ) -> None:
+        press, _events = _setup(manager, keypad_state, tap_action=TAP, hold_action=TAP)
+        _run(manager, keypad_state, ("button_2_scene",))
+        assert _triggers(press) == ["pressed"]
+
+    def test_release_after_a_hold_does_not_tap(
+        self, manager: Control4Manager, keypad_state: DeviceState
+    ) -> None:
+        press, _events = _setup(
+            manager, keypad_state, tap_action=TAP, hold_action=SCRIPT
+        )
+        _run(
+            manager,
+            keypad_state,
+            ("button_2_press", "button_2_hold", "button_2_release", "button_2_click_1"),
+        )
+        assert _triggers(press) == ["hold"]
+
     def test_double_tap_still_waits_for_click_count(
         self, manager: Control4Manager, keypad_state: DeviceState
     ) -> None:
@@ -321,6 +393,70 @@ class TestSmoothRamp:
             manager, keypad_state, ("button_2_press", "button_2_hold", "button_2_press")
         )
         assert _payloads(publish)[-1] == (Z2M_TOPIC, {"brightness_move": 0})
+
+
+class TestLostRelease:
+    """A hold whose repeats stop ends by itself."""
+
+    def _expire(self, timers: _Timers) -> MagicMock:
+        publish = AsyncMock(return_value=None)
+        with patch(
+            "custom_components.control4_dimmers.manager.mqtt.async_publish", publish
+        ):
+            timers.expire()
+        return publish
+
+    def test_ramp_stops_when_repeats_stop(
+        self, manager: Control4Manager, keypad_state: DeviceState, timers: _Timers
+    ) -> None:
+        _press, events = _setup(
+            manager, keypad_state, hold_action=_light("light.turn_on")
+        )
+        _run(manager, keypad_state, ("button_2_press", "button_2_hold"))
+        publish = self._expire(timers)
+        assert _payloads(publish) == [(Z2M_TOPIC, {"brightness_move": 0})]
+        assert events == ["pressed", "hold", "released"]
+        # The release turning up late changes nothing.
+        late = _run(manager, keypad_state, ("button_2_hold_release",))
+        late.assert_not_called()
+        assert events == ["pressed", "hold", "released"]
+
+    def test_each_repeat_restarts_the_timer(
+        self, manager: Control4Manager, keypad_state: DeviceState, timers: _Timers
+    ) -> None:
+        _setup(manager, keypad_state, hold_action=_light("light.turn_on"))
+        _run(manager, keypad_state, ("button_2_hold",))
+        first = timers.pending[0]
+        _run(manager, keypad_state, ("button_2_hold",))
+        assert len(timers.pending) == 1
+        assert timers.pending[0] is not first
+
+    @pytest.mark.parametrize("end", ["button_2_hold_release", "button_2_press"])
+    def test_ended_hold_leaves_no_timer(
+        self,
+        manager: Control4Manager,
+        keypad_state: DeviceState,
+        timers: _Timers,
+        end: str,
+    ) -> None:
+        _setup(manager, keypad_state, hold_action=_light("light.turn_on"))
+        _run(manager, keypad_state, ("button_2_hold", end))
+        assert not timers.pending
+
+    @pytest.mark.asyncio
+    async def test_stopping_the_manager_stops_the_ramp(
+        self, manager: Control4Manager, keypad_state: DeviceState, timers: _Timers
+    ) -> None:
+        _setup(manager, keypad_state, hold_action=_light("light.turn_on"))
+        _run(manager, keypad_state, ("button_2_press", "button_2_hold"))
+        publish = AsyncMock(return_value=None)
+        with patch(
+            "custom_components.control4_dimmers.manager.mqtt.async_publish", publish
+        ):
+            await manager.async_stop()
+        assert _payloads(publish) == [(Z2M_TOPIC, {"brightness_move": 0})]
+        assert not manager._held
+        assert not timers.pending
 
 
 class TestToggleAlternates:
