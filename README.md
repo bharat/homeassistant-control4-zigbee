@@ -263,6 +263,7 @@ These are often mistaken for Control4 Zigbee devices, but have nothing for this 
   setup uses one. Texas Instruments (CC2652) and ConBee sticks are untested.
 - Physical access to each Control4 device for the factory reset sequence
 - **Large homes: keep the size of the mesh in mind.** For its own controllers, Control4 recommends [fewer than 70 devices per mesh](https://docs.control4.com/docs/product/zigbee/infographic/english/latest/zigbee-infographic-rev-a.pdf), counting every Zigbee device on it and not only Control4 ones. That isn't a measured limit for Zigbee2MQTT or for any particular coordinator. One tested setup has about 70 devices, 67 of them Control4, on a single coordinator (EFR32MG24, EmberZNet 7.4.5). Zigbee2MQTT uses one coordinator per network, so splitting a bigger home into two meshes means running a second Zigbee2MQTT instance with its own coordinator.
+- **Only one Home Assistant running this integration per Zigbee2MQTT.** If a test Home Assistant uses the same Zigbee2MQTT, disable the integration there. See [Troubleshooting](#troubleshooting) for what happens otherwise.
 
 > [!IMPORTANT]
 > **Home Assistant OS: the Zigbee2MQTT app is not supported.** The app
@@ -669,6 +670,12 @@ When Zigbee2MQTT starts, it republishes each device's last cached state, includi
   the Z2M light entity for load control.
 
 - **Setting 100% brightness gives 99%**: Tested by @vemboy200 (C4-APD120 and C4-KD120). Zigbee brightness normally stops at 254, but these dimmers go up to 255 and appear to round down, so 254 becomes 99% and 127 (50%) becomes 49%. A Zigbee 3.0 bulb given the same commands reached 50% and 100%. To get the full 100%, tap the top of the switch or turn the light on without a brightness (tested with **Default on level** at 100%).
+
+- **The same "Audit healed" lines keep coming back, or a button press seems to do nothing**: Check whether a second Home Assistant, such as a test one, is running this integration on the same Zigbee2MQTT. If their settings differ, the [config audit](#config-audit-sweep) on each one keeps putting its own settings back on the devices. That was seen by @vemboy200 on three C4-KD120s: the two undid each other's LED colors for hours, and every fix was logged as a success.
+
+  Both also react to every button press. If both have the same toggle action on a button, one press can toggle the light twice (this follows from how it works, it wasn't tested).
+
+  Disable the integration on one of them, under Settings > Devices & services. Setting its audit to **report** mode only stops the audit from writing: that Home Assistant still runs button actions and updates LEDs that track another entity.
 
 - **All Control4 devices restart at the same time**: Tested by @vemboy200
   (C4-APD120, C4-KD120 and C4-SW120277 on an Ember coordinator): every
