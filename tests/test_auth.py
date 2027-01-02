@@ -442,7 +442,9 @@ async def test_physical_press_shares_one_integration_context(
 ) -> None:
     contexts: list[Context | None] = []
     live_manager.register_event_callback(IEEE, 1, lambda _e, c: contexts.append(c))
+    # The slot has a hold action, so the tap runs on the scene frame (release).
     live_manager._dispatch_button_action(live_manager.devices[IEEE], "button_1_press")
+    live_manager._dispatch_button_action(live_manager.devices[IEEE], "button_1_scene")
     await hass.async_block_till_done()
     assert len(recorded) == 1
     assert len(contexts) == 1
